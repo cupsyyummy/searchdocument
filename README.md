@@ -55,3 +55,7 @@ The skill was developed with a test loop: subagents answer 20 questions using on
 | 3 (final) | 12/15 | 4/5 |
 
 The final run had the facts right in all 20 answers. The four strict-grading failures are one answer that left a quote without its own citation, and three cases where the grader was stricter than a human reader would be. See `CLAUDE.md` for the commands to rerun everything.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The test book in `testdata/` is *Pride and Prejudice* from Project Gutenberg, which is in the public domain in the United States; Project Gutenberg's own terms apply to their edition.
