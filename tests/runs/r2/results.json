@@ -1,0 +1,122 @@
+{
+ "q01": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q02": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 5,
+  "quotes": 1
+ },
+ "q03": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 1
+ },
+ "q04": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 3,
+  "quotes": 1
+ },
+ "q05": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 6,
+  "quotes": 1
+ },
+ "q06": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 5,
+  "quotes": 0
+ },
+ "q08": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 5,
+  "quotes": 0
+ },
+ "q10": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 14,
+  "quotes": 6
+ },
+ "q11": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 11,
+  "quotes": 6
+ },
+ "q13": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 0,
+  "quotes": 0
+ },
+ "q14": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": true,
+  "problems": [],
+  "citations": 106,
+  "quotes": 0
+ },
+ "q15": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": true,
+  "problems": [],
+  "citations": 23,
+  "quotes": 2
+ },
+ "q17": {
+  "group": "tuning",
+  "mode": "chapters",
+  "pass": true,
+  "problems": [],
+  "citations": 80,
+  "quotes": 0
+ },
+ "q19": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q20": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 13,
+  "quotes": 8
+ }
+}

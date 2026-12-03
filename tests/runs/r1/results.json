@@ -1,0 +1,139 @@
+{
+ "q01": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q02": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "1 quote(s) not found in cited chunk: [{'quote': 'to fund a second eastern silt barrier near the Calloway ford', 'cited': ['council-minutes-docx#0003']}]"
+  ],
+  "citations": 5,
+  "quotes": 1
+ },
+ "q03": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "1 quote(s) not found in cited chunk: [{'quote': 'with a cap of 900,000 crowns', 'cited': ['council-minutes-docx#0004']}]"
+  ],
+  "citations": 2,
+  "quotes": 1
+ },
+ "q04": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "2 uncited sentences, e.g. ['On 27 October 2025 the pumps at Kessington were stopped for 90 minutes.']"
+  ],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q05": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "2 uncited sentences, e.g. [\"So the approved cap is 20,000 crowns (about 2.3%) above the report's estimate.\"]"
+  ],
+  "citations": 4,
+  "quotes": 0
+ },
+ "q06": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 6,
+  "quotes": 1
+ },
+ "q08": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q10": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "2 uncited sentences, e.g. ['Collins proposes to Elizabeth in **Chapter XIX**.']"
+  ],
+  "citations": 11,
+  "quotes": 4
+ },
+ "q11": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 8,
+  "quotes": 4
+ },
+ "q13": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 0,
+  "quotes": 0
+ },
+ "q14": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": false,
+  "problems": [
+   "no citations in the answer body",
+   "no citation from ['pride-and-prejudice-txt']; cited []"
+  ],
+  "citations": 0,
+  "quotes": 0
+ },
+ "q15": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": true,
+  "problems": [],
+  "citations": 15,
+  "quotes": 1
+ },
+ "q17": {
+  "group": "tuning",
+  "mode": "chapters",
+  "pass": false,
+  "problems": [
+   "3 uncited sentences, e.g. ['\"Pemberley\" appears in **23 chapters** of the plain-text version (pride-and-prejudice.txt).']"
+  ],
+  "citations": 46,
+  "quotes": 0
+ },
+ "q19": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 4,
+  "quotes": 0
+ },
+ "q20": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "2 uncited sentences, e.g. ['In Chapter XXXIV Elizabeth gives Mr.']"
+  ],
+  "citations": 10,
+  "quotes": 7
+ }
+}

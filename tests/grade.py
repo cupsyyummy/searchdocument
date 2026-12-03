@@ -1,0 +1,207 @@
+"""Grade a test run: python tests/grade.py tests/runs/<run> [--holdout]
+
+The run folder holds one answer per question: q01.md, q02.md, ...
+Without --holdout only the tuning questions are scored and holdout results stay hidden.
+A question passes only if its content checks pass AND its citations verify (tests/check_citations.py).
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import check_citations  # noqa: E402
+import ground_truth  # noqa: E402
+import new_run  # noqa: E402
+
+NOT_FOUND = re.compile(
+    r"(not|n't|no)\s+(\w+\s+){0,4}(found|contain|mention|say|state|include|give|provide|name|identify|record|specify)"
+    r"|no (mention|information|record|reference|data)|nothing (in|about)|not in the documents|none of the documents",
+    re.I)
+
+
+def body_of(answer: str) -> str:
+    return check_citations.split_body(answer)
+
+
+ROMAN = [(50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+
+def to_roman(n: int) -> str:
+    out = ""
+    for v, s in ROMAN:
+        while n >= v:
+            out, n = out + s, n - v
+    return out
+
+
+COUNT_WORDS = re.compile(r"\b(total|times|in all|matches|occurrences|mentions|appears|appear)\b", re.I)
+
+
+def has_number(text: str, n: int) -> bool:
+    forms = {str(n), f"{n:,}"}
+    return any(re.search(rf"(?<![\d,.]){re.escape(f)}(?![\d,]|\.\d)", text) for f in forms)
+
+
+NUMBER = re.compile(r"(?<![\d,.#])\d[\d,]*(?![\d]|\.\d)")
+
+
+def stated_as_count(body: str, n: int) -> bool:
+    """n is given as the count: within 4 words of a count word (times, total, matches...)."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", check_citations.CITE.sub(" ", body)):
+        words = re.findall(r"[\w,]+", sentence.replace("**", ""))
+        for i, w in enumerate(words):
+            if w.rstrip(",").replace(",", "") == str(n):
+                near = " ".join(words[max(0, i - 4): i + 5])
+                if COUNT_WORDS.search(near):
+                    return True
+    return False
+
+
+def per_doc_counts(body: str, names: dict[str, list[str]]) -> dict[str, set[int]]:
+    """For each document, the numbers whose nearest document name (in the same line) is that one."""
+    found: dict[str, set[int]] = {fn: set() for fn in names}
+    for line in check_citations.CITE.sub(" ", body).splitlines():
+        low = line.lower()
+        spots = [(m.start(), fn) for fn, al in names.items() for a in al
+                 for m in re.finditer(re.escape(a.lower()), low)]
+        if not spots:
+            continue
+        for m in NUMBER.finditer(line):
+            fn = min(spots, key=lambda s: abs(s[0] - m.start()))[1]
+            found[fn].add(int(m.group(0).replace(",", "")))
+    return found
+
+
+def fact_in_cited_sentence(alt: str, body: str, chunks: dict) -> bool:
+    """The fact appears in a sentence whose own citation(s) point at a chunk that contains it."""
+    for unit in check_citations.claim_units(body, keep_quotes=True):
+        if re.search(alt, unit, re.I):
+            texts = " ".join(check_citations.norm(chunks[c]) for c in check_citations.CITE.findall(unit)
+                             if c in chunks)
+            if texts and re.search(alt, texts, re.I):
+                return True
+    return False
+
+
+def grade_one(q: dict, answer: str, chunks: dict, meta: dict) -> tuple[bool, list[str], dict]:
+    problems = []
+    body = body_of(answer)
+    cit = check_citations.check(answer, chunks)
+    if cit["invalid_ids"]:
+        problems.append(f"invalid citation IDs: {cit['invalid_ids']}")
+    if cit["bad_quotes"]:
+        problems.append(f"{len(cit['bad_quotes'])} quote(s) not found in cited chunk: {cit['bad_quotes'][:2]}")
+
+    mode = q["mode"]
+    if mode == "unanswerable":
+        if not NOT_FOUND.search(body):
+            problems.append("does not say the documents lack the answer")
+        prose = check_citations.strip_commands(body)  # search terms inside a `find ...` command are not claims
+        for pat in q.get("forbid", []):
+            if re.search(pat, prose):
+                problems.append(f"contains forbidden/made-up content /{pat}/")
+        return not problems, problems, cit
+
+    if cit["body_citations"] == 0:
+        problems.append("no citations in the answer body")
+    wanted = q.get("docs", [])
+    cited = cit["cited_docs"]
+    if wanted:
+        hits = [w for w in wanted if any(d.startswith(w) for d in cited)]
+        if q.get("all_docs") and len(hits) < len(wanted):
+            problems.append(f"must cite each of {wanted}; cited {cited}")
+        elif not hits:
+            problems.append(f"no citation from {wanted}; cited {cited}")
+    allowed_uncited = cit["sentences"] // 4
+    if len(cit["uncited_sentences"]) > allowed_uncited:
+        problems.append(f"{len(cit['uncited_sentences'])} uncited sentences, e.g. {cit['uncited_sentences'][:1]}")
+
+    if mode == "ask":
+        for alts in q["facts"]:
+            if not any(re.search(a, body, re.I) for a in alts):
+                problems.append(f"missing fact /{'|'.join(alts)}/")
+            elif not any(fact_in_cited_sentence(a, body, chunks) for a in alts):
+                problems.append(f"fact /{'|'.join(alts)}/ is not in a sentence whose citation contains it")
+        if q.get("needs_quote") and cit["quotes"] == 0:
+            problems.append("a verbatim quote was required")
+    elif mode == "find":
+        f = q["find"]
+        files = f.get("files") or [f["file"]]
+        counts = {fn: ground_truth.count(f["phrase"], ground_truth.DOCS / fn) for fn in files}
+        total = sum(counts.values())
+        if not stated_as_count(body, total):
+            problems.append(f"total {total} not stated as the count (ground truth {counts})")
+        if len(files) > 1:
+            names = {fn: [fn, fn.rsplit(".", 1)[0]] + f.get("aliases", {}).get(fn, []) for fn in files}
+            said = per_doc_counts(body, names)
+            for fn, n in counts.items():
+                if n not in said[fn]:
+                    problems.append(f"{fn}: count {n} not stated next to that document "
+                                    f"(read {sorted(said[fn])}; ground truth {counts})")
+    elif mode == "chapters":
+        f = q["find"]
+        expected = set(ground_truth.chapters(f["phrase"], ground_truth.DOCS / f["file"]))
+        said = set(re.findall(r"\b([IVXL]{2,}|V|X|L)\b", body))
+        if re.search(r"\bChapter I\b(?!\w)", body):  # a bare "I" is usually the pronoun
+            said.add("I")
+        for lst in re.findall(r"(?i)\bchapters?\s+((?:\d+(?:\s*(?:,|and|&|-|to)\s*)?)+)", body):
+            said.update(to_roman(int(d)) for d in re.findall(r"\d+", lst))
+        uncited_ch = []
+        for r in sorted(expected & said):
+            word = re.compile(rf"\b{r}\b")
+            if not any(word.search(ln) and any(meta.get(c, {}).get("section", "").endswith(f"Chapter {r}")
+                                               for c in check_citations.CITE.findall(ln))
+                       for ln in body.splitlines()):
+                uncited_ch.append(r)
+        if uncited_ch:
+            problems.append(f"chapters listed without a citation to that chapter: {uncited_ch}")
+        missing, extra = expected - said, said - expected
+        if missing:
+            problems.append(f"missing chapters {sorted(missing)}")
+        if extra:
+            problems.append(f"chapters not in ground truth {sorted(extra)}")
+    return not problems, problems, cit
+
+
+def main() -> int:
+    run = Path(sys.argv[1])
+    show_holdout = "--holdout" in sys.argv
+    stamp = run / "store.json"
+    current = new_run.fingerprint()
+    if not stamp.is_file() or json.loads(stamp.read_text(encoding="utf-8"))["fingerprint"] != current:
+        print("error: this run was not made against the current prepared store (missing or different "
+              "store.json), so its chunk IDs can't be checked. Start a fresh run with tests/new_run.py.")
+        return 2
+    questions = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))["questions"]
+    meta = check_citations.load_meta(check_citations.DEFAULT_STORE)
+    chunks = {cid: c["text"] for cid, c in meta.items()}
+    results, groups = {}, {"tuning": [0, 0], "holdout": [0, 0]}
+    for q in questions:
+        group = "holdout" if q.get("holdout") else "tuning"
+        if group == "holdout" and not show_holdout:
+            continue
+        path = run / f"{q['id']}.md"
+        if not path.is_file():
+            ok, problems, cit = False, ["no answer file"], {}
+        else:
+            ok, problems, cit = grade_one(q, path.read_text(encoding="utf-8"), chunks, meta)
+        groups[group][0] += ok
+        groups[group][1] += 1
+        results[q["id"]] = {"group": group, "mode": q["mode"], "pass": ok, "problems": problems,
+                            "citations": cit.get("citations"), "quotes": cit.get("quotes")}
+        print(f"{'PASS' if ok else 'FAIL'}  {q['id']} [{group[0]}] {q['mode']:12} {q['question'][:70]}")
+        for p in problems:
+            print(f"        - {p}")
+    print()
+    for g, (p, n) in groups.items():
+        if n:
+            print(f"{g}: {p}/{n} passed ({100 * p // n}%)")
+    (run / "results.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

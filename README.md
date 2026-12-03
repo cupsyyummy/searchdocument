@@ -1,0 +1,57 @@
+# docqa: ask questions about books and documents
+
+A [Claude Code](https://claude.com/claude-code) skill. Point it at a book or a folder of documents (PDF, EPUB, DOCX, TXT, Markdown) and:
+
+- **ask** questions about what they say, or
+- **find** every occurrence of a name, phrase or topic, with exact counts.
+
+Every claim in an answer carries a citation such as `[annual-report-pdf#0042]`, plus a Sources list with the file and location (PDF page, EPUB chapter, TXT/MD heading and line range, DOCX heading and paragraph). Quotes are copied word for word. If the documents don't contain the answer, it says so instead of guessing.
+
+No vector database and no API keys: text extraction, word-ranked search (BM25) and exact phrase search, all local. Python standard library only, plus [PyMuPDF](https://pymupdf.readthedocs.io/) for PDFs.
+
+## Install
+
+Copy `skill/docqa/` to your Claude Code skills folder:
+
+```
+# macOS / Linux
+cp -r skill/docqa ~/.claude/skills/docqa
+```
+
+```powershell
+# Windows (PowerShell)
+Copy-Item -Recurse skill\docqa "$HOME\.claude\skills\docqa"
+```
+
+For PDF support: `pip install pymupdf`. Start a new Claude Code session; the skill is picked up when you ask about a document, e.g. *"In ~/books, which chapters mention the lighthouse?"*
+
+## How it works
+
+1. `scripts/prepare.py <folder>` extracts text with locations, splits it into ~450-word chunks and writes `<folder>/.docqa/` (chunks, cached word counts, and an `INDEX.md` outline). Unchanged files are skipped on later runs.
+2. `scripts/search.py ask "..."` ranks chunks for a question; `find "..."` lists every match (also across line wraps and chunk edges; `--count`, `--by-section`, `--limit all`); `show <chunk-id>` prints a chunk in full.
+3. `SKILL.md` tells Claude how to use them: search with several wordings, read chunks in full, cite every sentence, quote exactly, and split whole-book questions across subagents.
+
+Limits: no OCR for scanned PDFs; accents aren't folded (`naive` won't find `naïve`); EPUB locations are chapter-level only.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `skill/docqa/` | The installable skill: `SKILL.md` and `scripts/` |
+| `tests/` | Test questions, grader, citation checker, independent ground-truth counts, cheating answers the grader must reject |
+| `testdata/` | *Pride and Prejudice* (Project Gutenberg, public domain) as TXT and EPUB, plus synthetic PDF/DOCX/MD documents with invented facts |
+| `tests/runs/` | Answers from the three test rounds |
+| `.claude/agents/skill-reviewer.md` | Read-only reviewer subagent run after every big change |
+| `CLAUDE.md` | Commands, the citation contract, and working rules for developing the skill |
+
+## Testing
+
+The skill was developed with a test loop: subagents answer 20 questions using only the skill, a grader checks the answers against known facts and verifies every citation and quote against the cited text, and a separate reviewer agent checks each significant change.
+
+| Round | Tuning questions | Held-out questions |
+|---|---|---|
+| 1 | 7/15 | not run |
+| 2 | 15/15 | not run |
+| 3 (final) | 12/15 | 4/5 |
+
+The final run had the facts right in all 20 answers. The four strict-grading failures are one answer that left a quote without its own citation, and three cases where the grader was stricter than a human reader would be. See `CLAUDE.md` for the commands to rerun everything.

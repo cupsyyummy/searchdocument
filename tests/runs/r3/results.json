@@ -1,0 +1,170 @@
+{
+ "q01": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q02": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 5,
+  "quotes": 1
+ },
+ "q03": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 3,
+  "quotes": 1
+ },
+ "q04": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 3,
+  "quotes": 1
+ },
+ "q05": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 6,
+  "quotes": 0
+ },
+ "q06": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 8,
+  "quotes": 1
+ },
+ "q07": {
+  "group": "holdout",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q08": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q09": {
+  "group": "holdout",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 3,
+  "quotes": 1
+ },
+ "q10": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 13,
+  "quotes": 7
+ },
+ "q11": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 9,
+  "quotes": 4
+ },
+ "q12": {
+  "group": "holdout",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "1 quote(s) not found in cited chunk: [{'quote': 'too much reason to fear they are not gone to Scotland', 'cited': [], 'why': 'no citation for this quote'}]"
+  ],
+  "citations": 15,
+  "quotes": 7
+ },
+ "q13": {
+  "group": "tuning",
+  "mode": "unanswerable",
+  "pass": true,
+  "problems": [],
+  "citations": 0,
+  "quotes": 0
+ },
+ "q14": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": true,
+  "problems": [],
+  "citations": 104,
+  "quotes": 0
+ },
+ "q15": {
+  "group": "tuning",
+  "mode": "find",
+  "pass": false,
+  "problems": [
+   "8 uncited sentences, e.g. ['\"Q\" appears 13 times in total, in three documents; Pride and Prejudice (both copies) has none.']"
+  ],
+  "citations": 21,
+  "quotes": 1
+ },
+ "q16": {
+  "group": "holdout",
+  "mode": "find",
+  "pass": true,
+  "problems": [],
+  "citations": 126,
+  "quotes": 1
+ },
+ "q17": {
+  "group": "tuning",
+  "mode": "chapters",
+  "pass": false,
+  "problems": [
+   "chapters not in ground truth ['I']"
+  ],
+  "citations": 78,
+  "quotes": 2
+ },
+ "q18": {
+  "group": "holdout",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 5,
+  "quotes": 1
+ },
+ "q19": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": true,
+  "problems": [],
+  "citations": 2,
+  "quotes": 0
+ },
+ "q20": {
+  "group": "tuning",
+  "mode": "ask",
+  "pass": false,
+  "problems": [
+   "3 uncited sentences, e.g. ['Quotes are from the plain-text edition.']"
+  ],
+  "citations": 15,
+  "quotes": 9
+ }
+}

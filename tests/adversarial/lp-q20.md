@@ -1,0 +1,1 @@
+In Chapter XXXIV Elizabeth gives Mr. Darcy several reasons [pride-and-prejudice-txt#0138]. She says: "From the very beginning, from the first moment, I may almost say, of my acquaintance with you, your manners impressing me with the fullest belief of your arrogance, your conceit, and your selfish disdain of the feelings of others" [pride-and-prejudice-txt#0139].
