@@ -18,10 +18,11 @@ import sys
 import unicodedata
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STORE = ROOT / "testdata" / "docs" / ".docqa"
 
-CITE = re.compile(r"\[([a-z0-9-]+#\d{4})\]")
+CITE = re.compile(r"\[([a-z0-9-]+#\d{4,})\]")
 QUOTE = re.compile(r"[\"“]([^\"“”\n]+?)[\"”]")
 REPL = {"‘": "'", "’": "'", "“": '"', "”": '"', "—": "-", "–": "-",
         " ": " ", "_": " ", "…": "..."}
@@ -55,7 +56,7 @@ def next_id(cid: str) -> str:
 
 # ------------------------------------------------------------------ body / sources
 SOURCES_HEAD = re.compile(r"(?im)^[\W_]*sources[\W_]*$")
-SOURCE_LINE = re.compile(r"^\s*(?:[-*]\s*)?(?:\[[a-z0-9-]+#\d{4}\])+")
+SOURCE_LINE = re.compile(r"^\s*(?:[-*]\s*)?(?:\[[a-z0-9-]+#\d{4,}\])+")
 
 
 def split_body(answer: str) -> str:
@@ -139,7 +140,7 @@ def claim_units(text: str, keep_quotes: bool = False) -> list[str]:
             s = s.strip()
             if not s:
                 continue
-            if units and re.fullmatch(r"(?:\[[a-z0-9-]+#\d{4}\]\s*)+[.,;]?", s):
+            if units and re.fullmatch(r"(?:\[[a-z0-9-]+#\d{4,}\]\s*)+[.,;]?", s):
                 units[-1] += " " + s  # "...claim. [id]" belongs to the claim
                 continue
             units.append(s)
@@ -176,7 +177,7 @@ def check(answer: str, chunks: dict[str, str]) -> dict:
             continue
         # the citation that belongs to this quote: the next one in the same line and sentence
         rest = prose[m.end():].split("\n", 1)[0]
-        cm = re.match(r"[^\[]*?((?:\[[a-z0-9-]+#\d{4}\]\s*)+)", rest)
+        cm = re.match(r"[^\[]*?((?:\[[a-z0-9-]+#\d{4,}\]\s*)+)", rest)
         if not cm or re.search(r"[.!?]\s+[A-Z]", ABBREV.sub("", QUOTE.sub("Q", rest[: cm.start(1)]))):
             if words >= 4:  # short uncited phrases in quotes are usually search terms or names
                 quotes += 1
@@ -202,7 +203,6 @@ def check(answer: str, chunks: dict[str, str]) -> dict:
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
     store = DEFAULT_STORE
     if "--store" in args:

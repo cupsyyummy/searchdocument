@@ -6,7 +6,7 @@ import unicodedata
 from pathlib import Path
 
 STORE_NAME = ".docqa"
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 SUPPORTED = {".pdf", ".epub", ".docx", ".txt", ".md", ".markdown"}
 
 
@@ -31,6 +31,7 @@ def doc_id(rel_path: str) -> str:
 
 
 def chunk_id(docid: str, n: int) -> str:
+    """'<docid>#0042': zero-padded to 4 digits, and simply longer past 9999 ('#10231')."""
     return f"{docid}#{n:04d}"
 
 

@@ -162,6 +162,10 @@ def it_entries(rng: random.Random) -> list[tuple[str, str]]:
 
 
 # ---------------------------------------------------------------- shared
+# dates that are answers in tests/paraphrase.json: filler must never mention them
+FACT_DATES = {"4 March", "1 July", "15 April", "30 September", "6 maggio"}
+
+
 def fill(template: str, rng: random.Random, pools: dict, months: list[str], it: bool = False) -> str:
     vals = {k: rng.choice(v) for k, v in pools.items()}
     vals["dir"] = rng.choice(pools["dir"])
@@ -169,6 +173,8 @@ def fill(template: str, rng: random.Random, pools: dict, months: list[str], it: 
     vals["p"], vals["v"], vals["m"] = rng.randint(40, 400), rng.randint(5, 60), rng.randint(5, 40)
     vals["day"] = vals["giorno"] = rng.randint(2, 27)
     vals["month"] = vals["mese"] = rng.choice(months)
+    if f"{vals['day']} {vals['month']}" in FACT_DATES:  # keep answer dates out of the filler
+        vals["day"] = vals["giorno"] = vals["day"] + 1  # (no extra random draw: the rest stays the same)
     hh = rng.randint(6, 20)
     vals["time"], vals["time2"] = f"{hh:02d}:{rng.choice(['05', '15', '30', '45'])}", f"{(hh + 6) % 24:02d}:10"
     key2 = "nome" if it else "name"

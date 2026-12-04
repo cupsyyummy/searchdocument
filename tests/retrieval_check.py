@@ -35,7 +35,7 @@ def needle_chunks(needle: str) -> set[str]:
 def ranked(question: str) -> list[str]:
     out = subprocess.run([sys.executable, "-W", "ignore", str(SEARCH), "ask", question, "-k", str(K),
                           "--in", str(DOCS)], capture_output=True, text=True, encoding="utf-8").stdout
-    return re.findall(r"^\[([a-z0-9-]+#\d{4})\]", out, re.M)
+    return re.findall(r"^\[([a-z0-9-]+#\d{4,})\]", out, re.M)
 
 
 def main() -> int:

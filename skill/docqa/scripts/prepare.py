@@ -18,12 +18,14 @@ import fnmatch
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -186,7 +188,9 @@ def extract_pdf(path: Path) -> list[dict]:
         except ImportError:
             raise RuntimeError("PDF support needs PyMuPDF: pip install pymupdf")
     doc = fitz.open(str(path))
-    toc = sorted((p, t) for _lvl, t, p in doc.get_toc() if p >= 1)
+    # stable sort on the page only: headings that start on the same page keep their document order,
+    # so the last one before the page's text wins
+    toc = sorted(((p, t) for _lvl, t, p in doc.get_toc() if p >= 1), key=lambda pt: pt[0])
     flags = getattr(fitz, "TEXTFLAGS_TEXT", 0) | getattr(fitz, "TEXT_DEHYPHENATE", 0)
     blocks = []
     for i, page in enumerate(doc):
@@ -265,13 +269,21 @@ def extract_epub(path: Path) -> list[dict]:
         manifest = {el.get("id"): el.get("href") for el in opf.iter() if el.tag.endswith("}item")}
         spine = [el.get("idref") for el in opf.iter() if el.tag.endswith("}itemref")]
         names = set(z.namelist())
-        blocks, section = [], None
+        blocks, section, missing = [], None, []
         for idref in spine:
             href = manifest.get(idref)
             if not href:
                 continue
-            name = str(base / href.split("#")[0]) if str(base) != "." else href.split("#")[0]
-            if name not in names:
+            # hrefs are URL-encoded and relative to the OPF file, possibly with '../'. Some books store
+            # the file under its encoded name ('a%20b.xhtml') or use an absolute '/OEBPS/..' href: try those too.
+            raw = href.split("#")[0]
+            cands = []
+            for target in (unquote(raw), raw):
+                cands.append(posixpath.normpath(posixpath.join(str(base), target)))
+                cands.append(posixpath.normpath(target.lstrip("/")))
+            name = next((c for c in cands if c in names), None)
+            if name is None:
+                missing.append(href)
                 continue
             parser = _HTMLBlocks()
             parser.feed(z.read(name).decode("utf-8", errors="replace"))
@@ -280,6 +292,9 @@ def extract_epub(path: Path) -> list[dict]:
                 if is_heading:
                     section = heading_label(text, standalone=False) or text[:80]
                 blocks.append({"text": text, "section": section, "heading": is_heading})
+    if missing:
+        print(f"  WARNING {path.name}: {len(missing)} part(s) listed in the book are missing from the file "
+              f"and were skipped, e.g. {missing[0]}")
     return strip_gutenberg_blocks(blocks)
 
 
@@ -287,17 +302,51 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _HEADING_STYLE = re.compile(r"heading|title|titolo|titre|berschrift|encabezado|kop|rubrik", re.I)
 
 
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+
+
+def _children(el):
+    """el's children, with each mc:AlternateContent resolved to one version: its mc:Choice when that
+    holds any text or paragraph, else its mc:Fallback (Word keeps the same text box in both)."""
+    for child in el:
+        if child.tag != f"{_MC}AlternateContent":
+            yield child
+            continue
+        choices = [c for c in child if c.tag == f"{_MC}Choice"]
+        has_content = any(e.tag in (f"{_W}p", f"{_W}t") and (e.tag == f"{_W}p" or e.text)
+                          for c in choices for e in c.iter())
+        picked = choices if has_content else [c for c in child if c.tag == f"{_MC}Fallback"]
+        for version in picked:
+            yield from _children(version)
+
+
+def _docx_paragraphs(el):
+    """Every w:p in document order, including paragraphs inside text boxes and tables, each text box once."""
+    for child in _children(el):
+        if child.tag == f"{_W}p":
+            yield child
+        yield from _docx_paragraphs(child)
+
+
+def _docx_text(el, parts: list[str]) -> None:
+    """Text of one paragraph, without the paragraphs nested in it (text boxes are their own paragraphs)."""
+    for child in _children(el):
+        if child.tag == f"{_W}p":
+            continue
+        if child.tag == f"{_W}t" and child.text:
+            parts.append(child.text)
+        elif child.tag in (f"{_W}tab", f"{_W}br", f"{_W}cr"):
+            parts.append(" ")
+        _docx_text(child, parts)
+
+
 def extract_docx(path: Path) -> list[dict]:
     with zipfile.ZipFile(path) as z:
         root = ET.fromstring(z.read("word/document.xml"))
     blocks, section, n = [], None, 0
-    for p in root.iter(f"{_W}p"):
-        parts = []
-        for el in p.iter():
-            if el.tag == f"{_W}t" and el.text:
-                parts.append(el.text)
-            elif el.tag in (f"{_W}tab", f"{_W}br", f"{_W}cr"):
-                parts.append(" ")
+    for p in _docx_paragraphs(root):
+        parts: list[str] = []
+        _docx_text(p, parts)
         text = " ".join("".join(parts).split())
         if not text:
             continue
@@ -521,13 +570,12 @@ def store_not_ignored(store: Path) -> bool:
 
 
 def discover(root: Path, store: Path, exclude: list[str] = (), use_gitignore: bool = True
-             ) -> tuple[list[Path], list[str]]:
-    """Supported files under root, and notes on what was left out.
+             ) -> tuple[list[Path], list[str], bool]:
+    """Supported files under root, notes on what was left out, and whether .gitignore hid anything.
 
     Skipped: hidden folders (.git, .venv, ...), SKIP_DIRS, any folder holding a pyvenv.cfg
     (a virtualenv without a dot), --exclude matches, the store itself and, inside a git
-    repository, paths that .gitignore ignores (unless use_gitignore is False). If .gitignore
-    would leave nothing at all (e.g. a home-folder repo that ignores '*'), it is not applied."""
+    repository, paths that .gitignore ignores (unless use_gitignore is False)."""
     exclude = list(exclude)
     notes = []
     git = _git_ignored(root) if use_gitignore else None
@@ -561,16 +609,13 @@ def discover(root: Path, store: Path, exclude: list[str] = (), use_gitignore: bo
                 git_files += 1
                 continue
             files.append(p)
-    if not files and (git_dirs or git_files):  # everything is ignored: the user still wants these documents
-        files, notes = discover(root, store, exclude, use_gitignore=False)
-        return files, ["everything here is ignored by .gitignore, so .gitignore was not applied", *notes]
     if skipped_dirs:
         notes.append("skipped folders: " + _some(skipped_dirs))
     if git_dirs or git_files:
         what = ([f"folders {_some(git_dirs)}"] if git_dirs else []) + ([f"{git_files} file(s)"] if git_files else [])
         notes.append(f"ignored by .gitignore, so not prepared: {' and '.join(what)} "
                      f"(rerun with --no-gitignore to include them)")
-    return sorted(files), notes
+    return sorted(files), notes, bool(git_dirs or git_files)
 
 
 def _some(items: list[str], n: int = 8) -> str:
@@ -599,8 +644,6 @@ def main() -> int:
     single = target.is_file()
     root = target.parent if single else target
     store = Path(args.store).expanduser().resolve() if args.store else root / STORE_NAME
-    (store / "chunks").mkdir(parents=True, exist_ok=True)
-    (store / "terms").mkdir(parents=True, exist_ok=True)
 
     if single:
         if target.suffix.lower() not in SUPPORTED:
@@ -608,15 +651,39 @@ def main() -> int:
             return 2
         files, notes = [target], []
     else:
-        files, notes = discover(root, store, args.exclude, not args.no_gitignore)
+        files, notes, git_hid = discover(root, store, args.exclude, not args.no_gitignore)
+        if not files and git_hid:
+            # Don't guess: a home-folder repo ignoring '*' (wanted) looks like a code repo whose only
+            # docs are generated ones (not wanted). Stop before touching the store and say how to proceed.
+            for note in notes:
+                print(f"  NOTE {note}")
+            sys.stdout.flush()  # keep the NOTEs before the error when both streams go to one place
+            print(f"error: no documents to prepare in {root}: the supported files found are ignored by "
+                  ".gitignore (or --exclude). If they are the documents you want, rerun with --no-gitignore.",
+                  file=sys.stderr)
+            return 1
+
+    # Never write into (or clean) a folder that isn't a docqa store: --store may point anywhere.
+    try:
+        manifest = load_manifest(store)
+    except (OSError, ValueError):
+        manifest = None
+    if not (isinstance(manifest, dict) and isinstance(manifest.get("docs"), dict)
+            and isinstance(manifest.get("version"), int)):
+        print(f"error: {store} has a manifest.json that is not a docqa store's; choose another --store",
+              file=sys.stderr)
+        return 2
+    (store / "chunks").mkdir(parents=True, exist_ok=True)
+    (store / "terms").mkdir(parents=True, exist_ok=True)
     if store_not_ignored(store):
         notes.append(f"the store {store.name}/ is inside a git repository and not ignored: add "
                      f"'{STORE_NAME}/' to .gitignore, or use --store to put it elsewhere")
 
-    manifest = load_manifest(store)
     if manifest.get("version") != FORMAT_VERSION:
         manifest = {"version": FORMAT_VERSION, "docs": {}}
         args.force = True
+        for old_file in [*(store / "chunks").glob("*.jsonl"), *(store / "terms").glob("*.jsonl")]:
+            old_file.unlink()  # old-format data: nothing in it can be trusted, and none of it is listed any more
     docs = manifest["docs"]
     if args.chunk_words is None:  # keep the size the store was built with
         sizes = {d.get("chunk_words") for d in docs.values()}

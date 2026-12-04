@@ -187,7 +187,12 @@ def main() -> int:
     show_holdout = "--holdout" in sys.argv
     stamp = run / "store.json"
     info = json.loads(stamp.read_text(encoding="utf-8")) if stamp.is_file() else {}
-    docs, qfile = new_run.SETS[info.get("set", "main")]  # runs made before test sets existed are "main"
+    test_set = info.get("set", "main")  # runs made before test sets existed are "main"
+    if test_set not in new_run.SETS:
+        print(f"error: {stamp} names test set {test_set!r}, which no longer exists "
+              f"(known: {', '.join(sorted(new_run.SETS))})")
+        return 2
+    docs, qfile = new_run.SETS[test_set]
     store = docs / ".docqa"
     if not info or info["fingerprint"] != new_run.fingerprint(store):
         print("error: this run was not made against the current prepared store (missing or different "

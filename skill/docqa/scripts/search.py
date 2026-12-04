@@ -132,7 +132,7 @@ def cmd_find(store: Path, args) -> int:
         if not needle:
             print("error: empty phrase")
             return 2
-        pattern = re.escape(needle).replace(r"\ ", r"\s+")
+        pattern = r"\s+".join(re.escape(w) for w in needle.split())  # any whitespace between words
         if not args.partial:  # whole-word, except next to scripts written without spaces (CJK, Thai)
             if re.match(r"\w", needle) and not is_unspaced(needle[0]):
                 pattern = r"(?<!\w)" + pattern

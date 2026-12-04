@@ -18,7 +18,7 @@ A workshop for building Claude Code skills. The first one is **docqa**: hand it 
 - Prepared data lives in `<documents folder>/.docqa/`.
 - Store contents: `manifest.json` (per doc: file, format, size, mtime, sha1, counts), `chunks/<docid>.jsonl` (one chunk per line: `id, doc, file, format, section, loc, words, text` plus `line_start/line_end`, `page_start/page_end` or `para_start/para_end`), `terms/<docid>.jsonl` (cached per-chunk word counts for ranking), `INDEX.md` (outline).
 - **Doc ID**: slug of the file's path relative to the prepared folder, including extension, e.g. `pride-and-prejudice.epub` → `pride-and-prejudice-epub`, `sub/notes.md` → `sub-notes-md`.
-- **Chunk ID**: `<docid>#<nnnn>` (4-digit, zero-padded), e.g. `pride-and-prejudice-epub#0042`.
+- **Chunk ID**: `<docid>#<nnnn>` (zero-padded to 4 digits, more past #9999), e.g. `pride-and-prejudice-epub#0042`, `big-pdf#10231`.
 - **Location** (`loc`, human-readable, stored per chunk):
   - PDF: real page numbers — `p. 12` / `pp. 12-13`
   - EPUB: chapter/heading from the book's own structure — `Chapter 12` (never fitz's reflowed page numbers)

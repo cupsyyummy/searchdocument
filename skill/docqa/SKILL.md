@@ -26,7 +26,8 @@ python "<skill>/scripts/prepare.py" "<folder or file>"
   files `.gitignore` ignores are skipped; the `NOTE` lines say what was left out. Add `--exclude <pattern>`
   (repeatable; a folder name like `build` or a path like `docs/old/*`) for other generated or vendored folders,
   `--no-gitignore` if the user wants ignored files too. If a `NOTE` says documents the user asked about were
-  ignored by `.gitignore`, rerun with `--no-gitignore` rather than answering without them. If it notes the store is not ignored, tell the user
+  ignored by `.gitignore`, or prepare stops because everything found is ignored, rerun with `--no-gitignore`
+  when those are clearly the user's documents; if they look like generated output, ask the user first. If it notes the store is not ignored, tell the user
   (suggest adding `.docqa/` to `.gitignore`); don't edit their `.gitignore` yourself. For questions about the
   code itself, read the code with your normal tools instead.
 - If it prints `NOTE same document in several formats`, counts from `find` include every copy: report counts per

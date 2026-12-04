@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 STORE = ROOT / "testdata" / "docs" / ".docqa"
 RUNS = ROOT / "tests" / "runs"
@@ -40,7 +41,6 @@ def set_from_args(args: list[str]) -> str:
 
 
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
     test_set = set_from_args(args)
     if not args:
