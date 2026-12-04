@@ -31,6 +31,7 @@ A workshop for building Claude Code skills. The first one is **docqa**: hand it 
 ```
 python tests/make_testdocs.py                                   # rebuild testdata/docs (copies the book, writes synthetic PDF/DOCX/MD)
 python skill/docqa/scripts/prepare.py testdata/docs [--force]   # prepare the test set into testdata/docs/.docqa
+#   folders: skips hidden dirs, node_modules/site-packages/virtualenvs, --exclude PATTERN, and .gitignore'd files (--no-gitignore)
 python skill/docqa/scripts/search.py ask  "query"  --in testdata/docs
 python skill/docqa/scripts/search.py find "phrase" --in testdata/docs [--count]
 python skill/docqa/scripts/search.py show <chunk-id> --in testdata/docs
@@ -48,6 +49,17 @@ python tests/check_adversarial.py           # every cheating answer in tests/adv
 python tests/check_citations.py ANSWER.md   # citation/quote report for one answer
 python tests/ground_truth.py count "phrase" pride-and-prejudice.epub   # independent find counts
 ```
+
+Paraphrase set (questions worded unlike the text; measures whether word search misses things):
+
+```
+python tests/make_paradocs.py               # rebuild testdata/paradocs (long synthetic EN + IT logs)
+python tests/retrieval_check.py             # rank of the answering chunk for each question as written, no rewording
+python tests/new_run.py rNp --set paraphrase    # then runners answer tests/paraphrase.json's questions into pNN.md
+python tests/grade.py tests/runs/rNp        # the set is read from the run's store.json
+```
+
+Runner prompts may forbid the documents and tests/, but should allow `.docqa/INDEX.md`, which SKILL.md tells them to read.
 
 A run whose fingerprint no longer matches the store (after a chunking change) can't be graded; start a new one. When a review finds a way to fool the grader, add the answer to `tests/adversarial/<prefix>-<qid>.md`.
 

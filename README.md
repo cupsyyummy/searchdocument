@@ -31,6 +31,8 @@ For PDF support: `pip install pymupdf`. Start a new Claude Code session; the ski
 2. `scripts/search.py ask "..."` ranks chunks for a question; `find "..."` lists every match (also across line wraps and chunk edges; `--count`, `--by-section`, `--limit all`); `show <chunk-id>` prints a chunk in full.
 3. `SKILL.md` tells Claude how to use them: search with several wordings, read chunks in full, cite every sentence, quote exactly, and split whole-book questions across subagents.
 
+Pointed at a code repository, it prepares the documentation (README, `docs/`, PDFs) and never the code. It skips hidden folders, `node_modules`, `site-packages`, virtualenvs and anything `.gitignore` ignores. Use `--exclude <pattern>` for other folders and `--no-gitignore` to include ignored files.
+
 Limits: no OCR for scanned PDFs; accents aren't folded (`naive` won't find `naïve`); EPUB locations are chapter-level only.
 
 ## Repository layout
@@ -55,6 +57,8 @@ The skill was developed with a test loop: subagents answer 20 questions using on
 | 3 (final) | 12/15 | 4/5 |
 
 The final run had the facts right in all 20 answers. The four strict-grading failures are one answer that left a quote without its own citation, and three cases where the grader was stricter than a human reader would be. See `CLAUDE.md` for the commands to rerun everything.
+
+A separate **paraphrase test** checks whether word search misses questions worded differently from the text. It uses two long synthetic logs, one English and one Italian, and 16 questions, some asking in English about the Italian log. Word search alone, with each question as written, found the answering passage in its top 8 for 6 of 15 questions. The skill end to end, with Claude rewording its searches, answered 16/16. So the skill has no embedding search for now.
 
 ## License
 

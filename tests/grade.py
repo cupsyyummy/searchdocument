@@ -1,5 +1,7 @@
 """Grade a test run: python tests/grade.py tests/runs/<run> [--holdout]
 
+The test set (main or paraphrase) comes from the run's store.json, written by tests/new_run.py.
+
 The run folder holds one answer per question: q01.md, q02.md, ...
 Without --holdout only the tuning questions are scored and holdout results stay hidden.
 A question passes only if its content checks pass AND its citations verify (tests/check_citations.py).
@@ -86,6 +88,10 @@ def fact_in_cited_sentence(alt: str, body: str, chunks: dict) -> bool:
     return False
 
 
+def norm_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).lower()
+
+
 def grade_one(q: dict, answer: str, chunks: dict, meta: dict) -> tuple[bool, list[str], dict]:
     problems = []
     body = body_of(answer)
@@ -120,9 +126,19 @@ def grade_one(q: dict, answer: str, chunks: dict, meta: dict) -> tuple[bool, lis
         problems.append(f"{len(cit['uncited_sentences'])} uncited sentences, e.g. {cit['uncited_sentences'][:1]}")
 
     if mode == "ask":
+        # paraphrase questions name the answering passage ("needle"): the fact must sit in a sentence
+        # citing that passage's chunk. This also allows answers that translate the source's wording.
+        needle = norm_ws(q["needle"]) if q.get("needle") else None
+        targets = {cid for cid, t in chunks.items() if needle in norm_ws(t)} if needle else set()
+        if needle and not targets:
+            problems.append("needle text not found in the store - rebuild the documents")
         for alts in q["facts"]:
             if not any(re.search(a, body, re.I) for a in alts):
                 problems.append(f"missing fact /{'|'.join(alts)}/")
+            elif needle:
+                if not any(re.search(a, u, re.I) and targets & set(check_citations.CITE.findall(u))
+                           for a in alts for u in check_citations.claim_units(body, keep_quotes=True)):
+                    problems.append(f"fact /{'|'.join(alts)}/ is not in a sentence citing the answering passage")
             elif not any(fact_in_cited_sentence(a, body, chunks) for a in alts):
                 problems.append(f"fact /{'|'.join(alts)}/ is not in a sentence whose citation contains it")
         if q.get("needs_quote") and cit["quotes"] == 0:
@@ -170,13 +186,15 @@ def main() -> int:
     run = Path(sys.argv[1])
     show_holdout = "--holdout" in sys.argv
     stamp = run / "store.json"
-    current = new_run.fingerprint()
-    if not stamp.is_file() or json.loads(stamp.read_text(encoding="utf-8"))["fingerprint"] != current:
+    info = json.loads(stamp.read_text(encoding="utf-8")) if stamp.is_file() else {}
+    docs, qfile = new_run.SETS[info.get("set", "main")]  # runs made before test sets existed are "main"
+    store = docs / ".docqa"
+    if not info or info["fingerprint"] != new_run.fingerprint(store):
         print("error: this run was not made against the current prepared store (missing or different "
               "store.json), so its chunk IDs can't be checked. Start a fresh run with tests/new_run.py.")
         return 2
-    questions = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))["questions"]
-    meta = check_citations.load_meta(check_citations.DEFAULT_STORE)
+    questions = json.loads(qfile.read_text(encoding="utf-8"))["questions"]
+    meta = check_citations.load_meta(store)
     chunks = {cid: c["text"] for cid, c in meta.items()}
     results, groups = {}, {"tuning": [0, 0], "holdout": [0, 0]}
     for q in questions:
@@ -199,7 +217,9 @@ def main() -> int:
     for g, (p, n) in groups.items():
         if n:
             print(f"{g}: {p}/{n} passed ({100 * p // n}%)")
-    (run / "results.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+    out = run / "results.json"  # merge, so grading without --holdout keeps earlier holdout results
+    old = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
+    out.write_text(json.dumps({**old, **results}, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0
 
 

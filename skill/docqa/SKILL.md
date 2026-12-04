@@ -1,6 +1,6 @@
 ---
 name: docqa
-description: Answer questions about a book or a set of documents (PDF, EPUB, DOCX, TXT, Markdown) with a cited location for every claim, or find every occurrence of a name, phrase or topic. Use when the user points at a book, a document or a folder of documents and asks what it says, where something is, how often something appears, for quotes or passages, or for a summary of part or all of it. Not for code files or spreadsheets.
+description: Answer questions about a book or a set of documents (PDF, EPUB, DOCX, TXT, Markdown) with a cited location for every claim, or find every occurrence of a name, phrase or topic. Use when the user points at a book, a document or a folder of documents and asks what it says, where something is, how often something appears, for quotes or passages, or for a summary of part or all of it, including the documentation of a code repository. Not for code files or spreadsheets.
 ---
 
 # docqa: questions and searches over books and documents
@@ -21,6 +21,14 @@ python "<skill>/scripts/prepare.py" "<folder or file>"
   For a single file, the store is created in that file's folder and only that file is prepared.
 - Unchanged files are skipped and nothing is rewritten, so run it every time; it also picks up new or edited files.
 - Read its summary: chunk counts, and any `FAILED` lines (e.g. a scanned PDF with no text: OCR is not supported, tell the user).
+- **A code repository** works too, for its documentation only (README, `docs/`, changelogs, PDFs): code files are
+  never prepared. Hidden folders, `node_modules`, `site-packages`, virtualenvs and, inside a git repository,
+  files `.gitignore` ignores are skipped; the `NOTE` lines say what was left out. Add `--exclude <pattern>`
+  (repeatable; a folder name like `build` or a path like `docs/old/*`) for other generated or vendored folders,
+  `--no-gitignore` if the user wants ignored files too. If a `NOTE` says documents the user asked about were
+  ignored by `.gitignore`, rerun with `--no-gitignore` rather than answering without them. If it notes the store is not ignored, tell the user
+  (suggest adding `.docqa/` to `.gitignore`); don't edit their `.gitignore` yourself. For questions about the
+  code itself, read the code with your normal tools instead.
 - If it prints `NOTE same document in several formats`, counts from `find` include every copy: report counts per
   copy, and pass `--doc` to pick one copy for reading and citing.
 - Then read `<folder>/.docqa/INDEX.md` for orientation: one line per section with chunk IDs and opening words.

@@ -1,9 +1,11 @@
 """Prepare documents for docqa: extract text with locations, split into chunks, write an index.
 
 Usage:
-  python prepare.py PATH [--store DIR] [--force] [--chunk-words N]
+  python prepare.py PATH [--store DIR] [--force] [--chunk-words N] [--exclude PATTERN ...] [--no-gitignore]
 
-PATH is a folder (all supported files inside it, recursively) or a single file.
+PATH is a folder (all supported files inside it, recursively) or a single file. In a folder,
+hidden folders, installed-package folders (node_modules, site-packages, virtualenvs, ...) and
+--exclude matches are skipped; inside a git repository, so are files .gitignore ignores.
 Output goes to PATH/.docqa/ (or the file's folder) unless --store is given:
   manifest.json        what was prepared, with sizes/hashes so unchanged files are skipped
   chunks/<docid>.jsonl one JSON object per chunk: id, doc, file, format, section, loc, text, ...
@@ -12,9 +14,12 @@ Output goes to PATH/.docqa/ (or the file's folder) unless --store is given:
 Supported: .pdf (needs PyMuPDF), .epub, .docx, .txt, .md
 """
 import argparse
+import fnmatch
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import zipfile
 from html.parser import HTMLParser
@@ -462,16 +467,114 @@ def sha1(path: Path) -> str:
     return h.hexdigest()
 
 
-def discover(root: Path, store: Path) -> list[Path]:
-    files = []
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.suffix.lower() not in SUPPORTED:
-            continue
-        rel_parts = p.relative_to(root).parts
-        if any(part.startswith(".") for part in rel_parts[:-1]) or store in p.parents:
-            continue
-        files.append(p)
-    return files
+# Folders that hold installed packages or caches, never the user's own documents. They are not
+# entered at all (a virtualenv or node_modules can hold tens of thousands of README/LICENSE files).
+SKIP_DIRS = {"node_modules", "bower_components", "site-packages", "dist-packages", "__pycache__"}
+
+
+def _excluded(rel: str, patterns: list[str]) -> bool:
+    """rel (posix, relative to the root) matches a --exclude pattern: by full path or by any one
+    path component, e.g. 'build', 'docs/old/*', '*.txt'."""
+    parts = rel.split("/")
+    return any(fnmatch.fnmatch(rel, pat) or any(fnmatch.fnmatch(part, pat) for part in parts)
+               for pat in patterns)
+
+
+def _key(rel: str) -> str:
+    """Path key for comparing with git's output: Windows file names are case-insensitive."""
+    return rel.casefold() if os.name == "nt" else rel
+
+
+def _git_ignored(root: Path) -> tuple[set[str], set[str]] | str | None:
+    """What .gitignore ignores under root: (folders, files) as path keys relative to root, folders
+    with a trailing '/'. Only untracked paths can be ignored, so tracked files and nested repos are
+    never in it. None when root is not in a git work tree; a message string if git failed."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "ls-files", "-o", "-i", "--exclude-standard",
+                              "--directory", "-z"], capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return "git took too long to list ignored files, so .gitignore was not applied"
+    except OSError:
+        return None  # no git installed
+    if out.returncode != 0:
+        return None  # not a repository
+    dirs, files = set(), set()
+    for raw in out.stdout.split(b"\0"):
+        p = raw.decode("utf-8", "replace")
+        if p:
+            (dirs if p.endswith("/") else files).add(_key(p))
+    return dirs, files
+
+
+def store_not_ignored(store: Path) -> bool:
+    """True when the store sits in a git work tree and git would not ignore it."""
+    try:
+        inside = subprocess.run(["git", "-C", str(store), "rev-parse", "--is-inside-work-tree"],
+                                capture_output=True, text=True, timeout=30)
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return False
+        ignored = subprocess.run(["git", "-C", str(store.parent), "check-ignore", "-q", store.name + "/"],
+                                 capture_output=True, timeout=30)
+        return ignored.returncode == 1  # 0 = ignored, 1 = not ignored, 128 = error
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def discover(root: Path, store: Path, exclude: list[str] = (), use_gitignore: bool = True
+             ) -> tuple[list[Path], list[str]]:
+    """Supported files under root, and notes on what was left out.
+
+    Skipped: hidden folders (.git, .venv, ...), SKIP_DIRS, any folder holding a pyvenv.cfg
+    (a virtualenv without a dot), --exclude matches, the store itself and, inside a git
+    repository, paths that .gitignore ignores (unless use_gitignore is False). If .gitignore
+    would leave nothing at all (e.g. a home-folder repo that ignores '*'), it is not applied."""
+    exclude = list(exclude)
+    notes = []
+    git = _git_ignored(root) if use_gitignore else None
+    if isinstance(git, str):
+        notes.append(git)
+        git = None
+    ign_dirs, ign_files = git if git else (set(), set())
+    files, skipped_dirs, git_dirs, git_files = [], [], [], 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        keep = []
+        for d in sorted(dirnames):
+            sub = here / d
+            rel = sub.relative_to(root).as_posix()
+            if (d.startswith(".") or d in SKIP_DIRS or (sub / "pyvenv.cfg").is_file()
+                    or sub == store or _excluded(rel, exclude)):
+                if not d.startswith("."):
+                    skipped_dirs.append(rel)
+                continue
+            if _key(rel + "/") in ign_dirs:
+                git_dirs.append(rel)
+                continue
+            keep.append(d)
+        dirnames[:] = keep  # os.walk does not descend into the folders removed here
+        for name in sorted(filenames):
+            p = here / name
+            rel = p.relative_to(root).as_posix()
+            if p.suffix.lower() not in SUPPORTED or _excluded(rel, exclude):
+                continue
+            if _key(rel) in ign_files:
+                git_files += 1
+                continue
+            files.append(p)
+    if not files and (git_dirs or git_files):  # everything is ignored: the user still wants these documents
+        files, notes = discover(root, store, exclude, use_gitignore=False)
+        return files, ["everything here is ignored by .gitignore, so .gitignore was not applied", *notes]
+    if skipped_dirs:
+        notes.append("skipped folders: " + _some(skipped_dirs))
+    if git_dirs or git_files:
+        what = ([f"folders {_some(git_dirs)}"] if git_dirs else []) + ([f"{git_files} file(s)"] if git_files else [])
+        notes.append(f"ignored by .gitignore, so not prepared: {' and '.join(what)} "
+                     f"(rerun with --no-gitignore to include them)")
+    return sorted(files), notes
+
+
+def _some(items: list[str], n: int = 8) -> str:
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
 
 
 def main() -> int:
@@ -482,6 +585,11 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="re-prepare files even if unchanged")
     ap.add_argument("--chunk-words", type=int, default=None,
                     help=f"target words per chunk (default {TARGET_WORDS}, or the size the store was built with)")
+    ap.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                    help="skip files/folders matching this glob (a name like 'build' or a path like "
+                         "'docs/old/*'); repeatable")
+    ap.add_argument("--no-gitignore", action="store_true",
+                    help="inside a git repository, also prepare files that .gitignore ignores")
     args = ap.parse_args()
 
     target = Path(args.path).expanduser().resolve()
@@ -498,9 +606,12 @@ def main() -> int:
         if target.suffix.lower() not in SUPPORTED:
             print(f"error: unsupported file type {target.suffix}", file=sys.stderr)
             return 2
-        files = [target]
+        files, notes = [target], []
     else:
-        files = discover(root, store)
+        files, notes = discover(root, store, args.exclude, not args.no_gitignore)
+    if store_not_ignored(store):
+        notes.append(f"the store {store.name}/ is inside a git repository and not ignored: add "
+                     f"'{STORE_NAME}/' to .gitignore, or use --store to put it elsewhere")
 
     manifest = load_manifest(store)
     if manifest.get("version") != FORMAT_VERSION:
@@ -578,6 +689,8 @@ def main() -> int:
         print(f"  FAILED {rel}: {err}")
     for ids in duplicate_groups(manifest):
         print(f"  NOTE same document in several formats: {', '.join(ids)} (find totals include every copy)")
+    for note in notes:
+        print(f"  NOTE {note}")
     print(f"{len(prepared)} prepared, {len(skipped)} unchanged, {len(failed)} failed. "
           f"Outline: {store / 'INDEX.md'}")
     return 1 if failed and not docs else 0
