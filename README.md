@@ -60,6 +60,17 @@ The final run had the facts right in all 20 answers. The four strict-grading fai
 
 A separate **paraphrase test** checks whether word search misses questions worded differently from the text. It uses two long synthetic logs, one English and one Italian, and 16 questions, some asking in English about the Italian log. Word search alone, with each question as written, found the answering passage in its top 8 for 6 of 15 questions. The skill end to end, with Claude rewording its searches, answered 16/16. So the skill has no embedding search for now.
 
+## Also in this repo: decision-log
+
+A second skill, in `skill/decision-log/`. During a session Claude records each decision you make (what was chosen and why) in your project's `.claude/decisions.md`. A one-time hook then puts the active decisions back into Claude's context after every `/compact` or auto-compaction, so nothing gets re-read or re-decided.
+
+```powershell
+Copy-Item -Recurse skill\decision-log "$HOME\.claude\skills\decision-log"
+python "$HOME\.claude\skills\decision-log\scripts\install_hook.py" --dry-run   # then without --dry-run
+```
+
+Change an earlier decision with `log.py add "..." --why "..." --replaces D-003`; the old entry stays, marked as superseded. Tests: `python tests/decision_log/test_decision_log.py`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The test book in `testdata/` is *Pride and Prejudice* from Project Gutenberg, which is in the public domain in the United States; Project Gutenberg's own terms apply to their edition.

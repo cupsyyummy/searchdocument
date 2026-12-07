@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A workshop for building Claude Code skills. The first one is **docqa**: hand it a book or a folder of documents (PDF, EPUB, DOCX, TXT, MD) and it answers questions about them ("ask" mode) or lists every occurrence of something ("find" mode), citing a location for every claim. No vector database: word-level search (BM25) plus exact phrase search.
+A workshop for building Claude Code skills. The second one is **decision-log** (`skill/decision-log/`): Claude records each decision made in a session in the project's `.claude/decisions.md`, and a `SessionStart` hook (matcher `compact`, added by `scripts/install_hook.py`) puts the active decisions back into context after compaction. Its tests: `python tests/decision_log/test_decision_log.py` (all in temp folders). The rest of this file is about the first one, **docqa**: hand it a book or a folder of documents (PDF, EPUB, DOCX, TXT, MD) and it answers questions about them ("ask" mode) or lists every occurrence of something ("find" mode), citing a location for every claim. No vector database: word-level search (BM25) plus exact phrase search.
 
 ## Layout
 
