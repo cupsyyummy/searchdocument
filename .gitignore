@@ -1,2 +1,4 @@
 .docqa/
 __pycache__/
+.claude/decisions.md
+.claude/decisions.md.lock
