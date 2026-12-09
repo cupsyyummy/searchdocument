@@ -1,0 +1,1 @@
+{"query": "lavanderia", "type": "laundry", "anchor": "Darsena, Milano", "radius_km": 1.5, "price": ["inexpensive"], "open_at": {"day": "wednesday", "time": "08:00"}, "language": "en", "region": "IT"}

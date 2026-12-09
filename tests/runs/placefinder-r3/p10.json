@@ -1,0 +1,9 @@
+{
+ "query": "fioraio",
+ "type": "florist",
+ "anchor": "Piazza San Babila, Milano",
+ "min_reviews": 50,
+ "top": 3,
+ "language": "en",
+ "region": "IT"
+}

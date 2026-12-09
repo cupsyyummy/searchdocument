@@ -1,0 +1,1 @@
+{"query": "ristorante italiano", "type": "italian_restaurant", "anchor": "Pinacoteca di Brera, Milano", "radius_km": 1.5, "min_rating": 4, "price": ["expensive", "very_expensive"], "open_at": {"day": "friday", "time": "20:00"}, "language": "en", "region": "IT"}

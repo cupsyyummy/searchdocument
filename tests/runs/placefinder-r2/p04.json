@@ -1,0 +1,12 @@
+{
+  "query": "farmacia",
+  "type": "pharmacy",
+  "anchor": "Piazza del Duomo, Milano",
+  "open_now": true,
+  "weights": {
+    "quality": 0.3,
+    "distance": 0.7
+  },
+  "language": "en",
+  "region": "IT"
+}

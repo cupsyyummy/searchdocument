@@ -1,0 +1,8 @@
+{
+ "query": "gelateria",
+ "type": "ice_cream_shop",
+ "anchor": "Lungolago di Como, Como",
+ "radius_km": 2.5,
+ "language": "en",
+ "region": "IT"
+}

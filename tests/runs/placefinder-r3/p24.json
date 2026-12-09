@@ -1,0 +1,11 @@
+{
+ "query": "negozio di biciclette",
+ "anchor": "Piazza Yenne, Cagliari",
+ "radius_km": 3,
+ "price": [
+  "inexpensive"
+ ],
+ "min_reviews": 30,
+ "language": "en",
+ "region": "IT"
+}

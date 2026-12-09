@@ -1,0 +1,8 @@
+{
+  "query": "palestra",
+  "type": "gym",
+  "anchor": "Corso Buenos Aires, Milano",
+  "radius_km": 0.8,
+  "language": "en",
+  "region": "IT"
+}

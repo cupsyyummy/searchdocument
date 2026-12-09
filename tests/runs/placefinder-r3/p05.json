@@ -1,0 +1,17 @@
+{
+ "query": "pizzeria",
+ "type": "pizza_restaurant",
+ "anchor": "Monza",
+ "radius_km": 0.5,
+ "price": [
+  "inexpensive",
+  "moderate"
+ ],
+ "open_at": {
+  "day": "saturday",
+  "time": "21:00"
+ },
+ "min_reviews": 100,
+ "language": "it",
+ "region": "IT"
+}

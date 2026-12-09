@@ -1,0 +1,509 @@
+{
+ "about": "Requests and what the parameters Claude writes from them must satisfy (SKILL.md section 1). Graded by check_parsing.py. Runners get only the request text and SKILL.md, never this file. Cases p01-p20 were used to tune SKILL.md. Cases p21-p25 are held out: never edit SKILL.md from them.",
+ "cases": [
+  {
+   "id": "p01",
+   "request": "best barber shop in Monza near the park",
+   "expect": {
+    "type_any": [
+     "barber_shop"
+    ],
+    "anchor_all": [
+     "parco",
+     "monza"
+    ],
+    "radius_km": [
+     1.0,
+     2.0
+    ],
+    "min_rating": null,
+    "weights_quality": [
+     0.6,
+     0.8
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p02",
+   "request": "un cinema in centro a Milano aperto domenica sera",
+   "expect": {
+    "type_any": [
+     "movie_theater"
+    ],
+    "anchor_all": [
+     "duomo",
+     "milano"
+    ],
+    "open_at": {
+     "day": 0,
+     "minute": [
+      1140,
+      1290
+     ]
+    },
+    "language": "it"
+   }
+  },
+  {
+   "id": "p03",
+   "request": "barbiere economico vicino alla stazione di Bergamo, almeno 4.5 stelle",
+   "expect": {
+    "type_any": [
+     "barber_shop"
+    ],
+    "anchor_all": [
+     "stazione",
+     "bergamo"
+    ],
+    "price": [
+     "inexpensive"
+    ],
+    "min_rating": 4.5,
+    "language": "it"
+   }
+  },
+  {
+   "id": "p04",
+   "request": "closest pharmacy open now near Piazza Duomo, Milan",
+   "expect": {
+    "type_any": [
+     "pharmacy"
+    ],
+    "anchor_all": [
+     "duomo",
+     "mil"
+    ],
+    "open_now": true,
+    "weights_quality": [
+     0.2,
+     0.4
+    ]
+   }
+  },
+  {
+   "id": "p05",
+   "request": "pizzeria a Monza, non troppo cara, sabato alle 21, con almeno 100 recensioni",
+   "expect": {
+    "type_any": [
+     "pizza_restaurant",
+     "restaurant",
+     null
+    ],
+    "anchor_all": [
+     "monza"
+    ],
+    "price": [
+     "inexpensive",
+     "moderate"
+    ],
+    "open_at": {
+     "day": 6,
+     "minute": [
+      1260,
+      1260
+     ]
+    },
+    "min_reviews": [
+     100,
+     100
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p06",
+   "request": "a good gym within walking distance of Corso Buenos Aires, Milano",
+   "expect": {
+    "type_any": [
+     "gym"
+    ],
+    "anchor_all": [
+     "buenos aires",
+     "mil"
+    ],
+    "radius_km": [
+     0.5,
+     1.0
+    ]
+   }
+  },
+  {
+   "id": "p07",
+   "request": "find me a sushi place near the station",
+   "expect": {
+    "ask_user": true
+   }
+  },
+  {
+   "id": "p08",
+   "request": "the best ice cream in Como, lakeside, I don't mind walking a bit further",
+   "expect": {
+    "type_any": [
+     "ice_cream_shop",
+     null
+    ],
+    "anchor_any": [
+     "lungolago",
+     "lake",
+     "lago"
+    ],
+    "anchor_all": [
+     "como"
+    ],
+    "weights_quality": [
+     0.7,
+     0.95
+    ],
+    "radius_km": [
+     1.5,
+     5.0
+    ]
+   }
+  },
+  {
+   "id": "p09",
+   "request": "dentista a Lecco aperto il lunedì mattina",
+   "expect": {
+    "type_any": [
+     "dentist"
+    ],
+    "anchor_all": [
+     "lecco"
+    ],
+    "open_at": {
+     "day": 1,
+     "minute": [
+      540,
+      660
+     ]
+    },
+    "language": "it"
+   }
+  },
+  {
+   "id": "p10",
+   "request": "just the best one: a florist near Piazza San Babila in Milan, a popular one",
+   "expect": {
+    "type_any": [
+     "florist"
+    ],
+    "anchor_all": [
+     "san babila"
+    ],
+    "top": [
+     1,
+     5
+    ],
+    "min_reviews": [
+     20,
+     100
+    ]
+   }
+  },
+  {
+   "id": "p11",
+   "request": "upscale Italian restaurant near Brera, Milan, Friday evening, at least 4 stars",
+   "expect": {
+    "type_any": [
+     "italian_restaurant",
+     "restaurant",
+     null
+    ],
+    "anchor_all": [
+     "brera"
+    ],
+    "price": [
+     "expensive",
+     "very_expensive"
+    ],
+    "open_at": {
+     "day": 5,
+     "minute": [
+      1140,
+      1260
+     ]
+    },
+    "min_rating": 4.0
+   }
+  },
+  {
+   "id": "p12",
+   "request": "parrucchiere vicino a casa mia",
+   "expect": {
+    "ask_user": true
+   }
+  },
+  {
+   "id": "p13",
+   "request": "a vet near Villa Reale in Monza open on Saturday afternoon",
+   "expect": {
+    "type_any": [
+     "veterinary_care"
+    ],
+    "anchor_all": [
+     "villa reale",
+     "monza"
+    ],
+    "open_at": {
+     "day": 6,
+     "minute": [
+      840,
+      990
+     ]
+    }
+   }
+  },
+  {
+   "id": "p14",
+   "request": "cheap laundry near the Navigli in Milan, open on Wednesday at 8",
+   "expect": {
+    "type_any": [
+     "laundry",
+     null
+    ],
+    "anchor_all": [
+     "navigli"
+    ],
+    "price": [
+     "inexpensive"
+    ],
+    "open_at": {
+     "day": 3,
+     "minute_any": [
+      [
+       480,
+       480
+      ],
+      [
+       1200,
+       1200
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "p15",
+   "request": "highest rated cinema in Bergamo Città Alta, at least 50 reviews, within 2 km",
+   "expect": {
+    "type_any": [
+     "movie_theater"
+    ],
+    "anchor_all": [
+     "citta alta",
+     "bergamo"
+    ],
+    "radius_km": [
+     2.0,
+     2.0
+    ],
+    "min_reviews": [
+     50,
+     50
+    ]
+   }
+  },
+  {
+   "id": "p16",
+   "request": "I need a decent hairdresser close to the Arena in Verona, nothing fancy",
+   "expect": {
+    "type_any": [
+     "hair_salon",
+     "beauty_salon",
+     null
+    ],
+    "anchor_all": [
+     "arena",
+     "verona"
+    ],
+    "price_any": [
+     [
+      "inexpensive"
+     ],
+     [
+      "inexpensive",
+      "moderate"
+     ]
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p17",
+   "request": "palestra aperta la domenica a Bologna, zona universitaria",
+   "expect": {
+    "type_any": [
+     "gym"
+    ],
+    "anchor_all": [
+     "bologna"
+    ],
+    "anchor_any": [
+     "universit"
+    ],
+    "open_at": {
+     "day": 0,
+     "minute": null
+    },
+    "language": "it"
+   }
+  },
+  {
+   "id": "p18",
+   "request": "where can I get sushi tonight around Porta Venezia, Milan? Somewhere with lots of reviews",
+   "expect": {
+    "type_any": [
+     "sushi_restaurant",
+     "japanese_restaurant",
+     "restaurant",
+     null
+    ],
+    "anchor_all": [
+     "porta venezia"
+    ],
+    "open_at": {
+     "day": "today",
+     "minute": [
+      1140,
+      1290
+     ]
+    },
+    "min_reviews": [
+     20,
+     200
+    ]
+   }
+  },
+  {
+   "id": "p19",
+   "request": "the nearest supermarket to Piazza San Marco in Venice that's open at 22",
+   "expect": {
+    "type_any": [
+     "supermarket",
+     "grocery_store",
+     null
+    ],
+    "anchor_all": [
+     "san marco"
+    ],
+    "weights_quality": [
+     0.2,
+     0.4
+    ],
+    "open_at": {
+     "day": "today",
+     "minute": [
+      1320,
+      1320
+     ]
+    }
+   }
+  },
+  {
+   "id": "p20",
+   "request": "consigliami un buon meccanico a Brescia",
+   "expect": {
+    "type_any": [
+     "car_repair",
+     null
+    ],
+    "anchor_all": [
+     "brescia"
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p21",
+   "request": "a tailor who can fix a suit near the Teatro Massimo in Palermo, open Thursday morning",
+   "expect": {
+    "type_any": [
+     null
+    ],
+    "anchor_all": [
+     "massimo",
+     "palermo"
+    ],
+    "open_at": {
+     "day": 4,
+     "minute": [
+      540,
+      690
+     ]
+    },
+    "language": "en"
+   }
+  },
+  {
+   "id": "p22",
+   "request": "una ferramenta fornita nel quartiere Murat a Bari",
+   "expect": {
+    "type_any": [
+     "hardware_store",
+     null
+    ],
+    "anchor_all": [
+     "murat",
+     "bari"
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p23",
+   "request": "car wash closest to Trieste Centrale station that's open right now",
+   "expect": {
+    "type_any": [
+     "car_wash",
+     null
+    ],
+    "anchor_all": [
+     "trieste"
+    ],
+    "anchor_any": [
+     "centrale",
+     "station",
+     "stazione"
+    ],
+    "open_now": true,
+    "weights_quality": [
+     0.2,
+     0.4
+    ]
+   }
+  },
+  {
+   "id": "p24",
+   "request": "a cheap bike shop within 3 km of Piazza Yenne, Cagliari, with at least 30 reviews",
+   "expect": {
+    "type_any": [
+     "bicycle_store",
+     null
+    ],
+    "anchor_all": [
+     "yenne",
+     "cagliari"
+    ],
+    "radius_km": [
+     3.0,
+     3.0
+    ],
+    "price": [
+     "inexpensive"
+    ],
+    "min_reviews": [
+     30,
+     30
+    ]
+   }
+  },
+  {
+   "id": "p25",
+   "request": "find me a plumber close to where my sister lives",
+   "expect": {
+    "ask_user": true
+   }
+  }
+ ]
+}

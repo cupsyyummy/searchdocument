@@ -1,0 +1,1 @@
+{"query": "pizzeria", "type": "pizza_restaurant", "anchor": "Duomo di Monza, Monza", "radius_km": 3, "price": ["inexpensive", "moderate"], "open_at": {"day": "saturday", "time": "21:00"}, "min_reviews": 100, "language": "it", "region": "IT"}

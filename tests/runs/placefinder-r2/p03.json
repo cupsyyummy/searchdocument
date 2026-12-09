@@ -1,0 +1,11 @@
+{
+  "query": "barbiere",
+  "type": "barber_shop",
+  "anchor": "Stazione di Bergamo, Bergamo",
+  "price": [
+    "inexpensive"
+  ],
+  "min_rating": 4.5,
+  "language": "it",
+  "region": "IT"
+}

@@ -1,0 +1,11 @@
+{
+ "query": "parrucchiere",
+ "type": "hair_salon",
+ "anchor": "Arena di Verona, Verona",
+ "price": [
+  "inexpensive",
+  "moderate"
+ ],
+ "language": "en",
+ "region": "IT"
+}

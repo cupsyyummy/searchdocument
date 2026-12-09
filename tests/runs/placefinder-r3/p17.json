@@ -1,0 +1,10 @@
+{
+ "query": "palestra",
+ "type": "gym",
+ "anchor": "Zona Universitaria, Bologna",
+ "open_at": {
+  "day": "sunday"
+ },
+ "language": "it",
+ "region": "IT"
+}

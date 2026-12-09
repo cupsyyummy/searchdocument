@@ -71,6 +71,18 @@ python "$HOME\.claude\skills\decision-log\scripts\install_hook.py" --dry-run   #
 
 Change an earlier decision with `log.py add "..." --why "..." --replaces D-003`; the old entry stays, marked as superseded. Tests: `python tests/decision_log/test_decision_log.py`.
 
+## Also in this repo: placefinder
+
+A third skill, in `skill/placefinder/`. Ask for *"the best barber shop in Monza near the park, open Saturday at 10, cheap"* and Claude turns it into parameters: what to look for, where, how far, minimum rating and reviews, price, opening day and time, and how much quality counts against distance. A script then fetches places from the Google Places API (New), filters and scores them, and Claude shows a ranked table with a Google Maps link for each place. Ratings are weighed by their number of reviews, so 5.0★ from 3 reviews doesn't beat 4.7★ from 800. Places with missing data (no price level, no opening hours) are kept and flagged, not silently dropped.
+
+It needs your own Google Places API key in the `GOOGLE_PLACES_API_KEY` environment variable (setup steps in `SKILL.md`). Google's free monthly allowance covers about 330 searches, and the script stops before going past it. Without a key, Claude can fall back to reading Google Maps in a browser, for about 10 places, with approximate results.
+
+```powershell
+Copy-Item -Recurse skill\placefinder "$HOME\.claude\skills\placefinder"
+```
+
+Tests (offline, no key needed): `python tests/placefinder/test_placefinder.py`. A parsing test set (`tests/placefinder/parsing.json`, graded by `check_parsing.py`) checks how well Claude turns requests in English and Italian into parameters.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The test book in `testdata/` is *Pride and Prejudice* from Project Gutenberg, which is in the public domain in the United States; Project Gutenberg's own terms apply to their edition.

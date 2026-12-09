@@ -1,0 +1,16 @@
+{
+  "query": "ristorante italiano",
+  "type": "italian_restaurant",
+  "anchor": "Brera, Milano",
+  "price": [
+    "expensive",
+    "very_expensive"
+  ],
+  "open_at": {
+    "day": "friday",
+    "time": "20:00"
+  },
+  "min_rating": 4,
+  "language": "en",
+  "region": "IT"
+}

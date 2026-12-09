@@ -1,0 +1,1 @@
+{"query": "cinema", "type": "movie_theater", "anchor": "Piazza Vecchia, Bergamo", "radius_km": 2, "min_reviews": 50, "weights": {"quality": 0.9, "distance": 0.1}, "language": "en", "region": "IT"}

@@ -1,0 +1,14 @@
+{
+ "query": "supermercato",
+ "type": "supermarket",
+ "anchor": "Piazza San Marco, Venezia",
+ "open_at": {
+  "time": "22:00"
+ },
+ "weights": {
+  "quality": 0.3,
+  "distance": 0.7
+ },
+ "language": "en",
+ "region": "IT"
+}
