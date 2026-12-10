@@ -43,10 +43,14 @@ def check(raw: dict, exp: dict) -> list[str]:
             errs.append(f"query {p['query']!r} contains the place {w!r}")
     if "type_any" in exp and p.get("type") not in exp["type_any"]:
         errs.append(f"type {p.get('type')!r} not in {exp['type_any']}")
-    for key in ("radius_km", "weights_quality", "top", "min_reviews"):
+    if exp.get("fuel") != p.get("fuel"):
+        errs.append(f"fuel {p.get('fuel')!r} != {exp.get('fuel')!r}")
+    if exp.get("cheap") and not (p["weights"]["price"] >= 0.3 - 1e-9 or p.get("price")):
+        errs.append(f"asked for cheap places, but price weight is {p['weights']['price']:.2f} and no price filter")
+    for key in ("radius_km", "weights_quality", "weights_distance", "weights_price", "top", "min_reviews"):
         if key in exp:
             lo, hi = exp[key]
-            v = p["weights"]["quality"] if key == "weights_quality" else p[key]
+            v = p["weights"][key[8:]] if key.startswith("weights_") else p[key]
             if not lo - 1e-9 <= v <= hi + 1e-9:
                 errs.append(f"{key} {v:g} not in [{lo}, {hi}]")
     for key in ("min_rating", "min_reviews", "price", "open_at"):

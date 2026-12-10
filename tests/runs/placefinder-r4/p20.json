@@ -1,0 +1,8 @@
+{
+ "query": "meccanico",
+ "type": "car_repair",
+ "anchor": "Brescia",
+ "radius_km": 0.5,
+ "language": "it",
+ "region": "IT"
+}

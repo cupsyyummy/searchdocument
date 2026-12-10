@@ -10,9 +10,13 @@ PARAMS is a JSON file, "-" for stdin, or the JSON text itself (starting with "{"
 in SKILL.md. The API key is read from the GOOGLE_PLACES_API_KEY environment variable, sent only in the
 X-Goog-Api-Key header and never printed. Output is JSON on stdout.
 
+With "fuel" in PARAMS (Italy only), stations and their self-service prices come from the Ministry's daily
+open data (Osservaprezzi carburanti, downloaded at most once a day, free); Google only resolves the anchor and
+adds ratings. With "anchor_location", a fuel search needs no API key at all.
+
 Exit codes: 0 ok, 2 bad parameters, 3 no API key (use the browser fallback), 4 the search would go past
 the free monthly requests, or the request counter can't be read (re-run with --allow-paid only if the user
-agrees), 5 the API returned an error.
+agrees), 5 the API (or the Ministry's fuel data) returned an error.
 """
 from __future__ import annotations
 
@@ -75,11 +79,32 @@ WEEK = 7 * 1440
 PRIOR_WEIGHT = 20       # reviews' worth of "average" mixed into every rating (Bayesian average)
 FEW_REVIEWS = 10
 LARGE_ANCHOR_KM = 10.0
+DEFAULT_WEIGHTS = {"quality": 0.6, "distance": 0.3, "price": 0.1}
+FUEL_WEIGHTS = {"quality": 0.2, "distance": 0.3, "price": 0.5}
+PRICE_SCORE = {"free": 1.0, "inexpensive": 1.0, "moderate": 0.67, "expensive": 0.33, "very_expensive": 0.0}
+PRICE_ASKED_AT = 0.3    # a price weight this high means the user asked about price: flag unknown prices
+
+FUEL_STATIONS_URL = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
+FUEL_PRICES_URL = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
+FUEL_KINDS = {"benzina": "Benzina", "petrol": "Benzina", "gasoline": "Benzina",
+              "gasolio": "Gasolio", "diesel": "Gasolio", "gpl": "GPL", "lpg": "GPL", "autogas": "GPL",
+              "metano": "Metano", "cng": "Metano"}
+SELF_ONLY_FUELS = {"Benzina", "Gasolio"}   # GPL and metano are rarely self-service in Italy
+FUEL_STALE_DAYS = 3
+FUEL_MIN_SPREAD = 0.10  # €/litre: price differences smaller than this count for less
+FUEL_STALE_FACTOR = 0.75
+FUEL_MATCH_KM = 0.08    # a Google place this close to a Ministry station is the same station
+FUEL_DEFAULT_QUERY = "distributore di benzina"
+FUEL_PUBLISHED_HOUR = 9  # the Ministry's "prices at 8" file is out by then
+FUEL_RETRY_SECONDS = 3600
+
 # a bare "Closed"/"Chiuso" on a Maps listing means closed right now, so it never counts as closed down
 CLOSED_STATUSES = {"CLOSED_PERMANENTLY", "CLOSED_TEMPORARILY"}
 
-# Tests replace this with a fake: transport(url, body, field_mask, key) -> response dict.
+# Tests replace these with fakes: transport(url, body, field_mask, key) -> response dict;
+# fuel_transport(url) -> bytes.
 TRANSPORT = None
+FUEL_TRANSPORT = None
 
 
 class ParamError(Exception):
@@ -92,6 +117,10 @@ class ApiError(Exception):
 
 class BilledApiError(ApiError):
     """Google answered 200 (a billed request) but the body couldn't be read."""
+
+
+class FuelDataError(Exception):
+    """The Ministry's fuel price files couldn't be downloaded or read."""
 
 
 # ---------------------------------------------------------------- parameters
@@ -170,10 +199,24 @@ def parse_time(value) -> int:
 
 def normalize_params(p: dict) -> dict:
     out = {}
+    fuel = p.get("fuel")
+    if fuel not in (None, "", False):
+        f = str(fuel).strip().lower()
+        if f not in FUEL_KINDS:
+            raise ParamError(f'"fuel" {fuel!r}: use benzina, gasolio, gpl or metano')
+        out["fuel"] = FUEL_KINDS[f]
+        r = p.get("ratings", True)
+        if not isinstance(r, bool):
+            raise ParamError('"ratings" must be true or false (without quotes)')
+        out["ratings"] = r
     q = str(p.get("query") or "").strip()
+    if not q and out.get("fuel"):
+        q = FUEL_DEFAULT_QUERY
     if not q:
         raise ParamError('"query" is required: what to look for, without the place (e.g. "barber shop")')
     out["query"] = q
+    if out.get("fuel") and not p.get("type"):
+        p = dict(p, type="gas_station")
     if p.get("type"):
         if not re.fullmatch(r"[a-z_]+", str(p["type"])):
             raise ParamError(f'"type" {p["type"]!r} must be a Places type such as barber_shop')
@@ -237,14 +280,20 @@ def normalize_params(p: dict) -> dict:
         out["open_at"] = {"day": day, "minute": minute}
     out["open_now"] = bool(p.get("open_now", False))
 
+    if out.get("fuel"):
+        out["price"] = None  # Google's price bands don't apply to fuel; the litre price is in the score
+    base = FUEL_WEIGHTS if out.get("fuel") else DEFAULT_WEIGHTS
     w = p.get("weights") or {}
+    if not isinstance(w, dict) or set(w) - set(base):
+        raise ParamError('"weights" must look like {"quality": 0.6, "distance": 0.3, "price": 0.1}')
     try:
-        wq, wd = float(w.get("quality", 0.7)), float(w.get("distance", 0.3))
-    except (TypeError, ValueError, AttributeError):
-        raise ParamError('"weights" must look like {"quality": 0.7, "distance": 0.3}')
-    if wq < 0 or wd < 0 or wq + wd == 0:
-        raise ParamError('"weights" must be non-negative and not both zero')
-    out["weights"] = {"quality": wq / (wq + wd), "distance": wd / (wq + wd)}
+        vals = {k: float(w.get(k, base[k])) for k in base}  # a weight left out keeps its default
+    except (TypeError, ValueError):
+        raise ParamError('"weights" must be numbers, e.g. {"quality": 0.6, "distance": 0.3, "price": 0.1}')
+    total = sum(vals.values())
+    if any(v < 0 for v in vals.values()) or total == 0:
+        raise ParamError('"weights" must be non-negative and not all zero')
+    out["weights"] = {k: v / total for k, v in vals.items()}
 
     out["language"] = str(p.get("language") or "en")
     if p.get("region"):
@@ -645,11 +694,219 @@ def from_browser(c: dict) -> dict:
             "hours": None, "open": is_open, "open_now": None, "types": []}
 
 
+# ---------------------------------------------------------------- fuel prices (Italy, Ministry open data)
+
+def fuel_download(url: str) -> bytes:
+    if FUEL_TRANSPORT:
+        return FUEL_TRANSPORT(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "placefinder (python urllib)"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.read()
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+        raise FuelDataError(f"can't download {url}: {e}")
+
+
+def fuel_table(raw: bytes, needed: list[str], what: str, loose: str | None = None
+               ) -> tuple[list[dict], str | None, int]:
+    """Rows of one Ministry file as dicts of the needed columns, its extraction date if stated, and how
+    many rows couldn't be read. The files aren't quoted: a quote mark is just text, and the separator
+    can turn up inside a station's name. For a row with extra fields, the columns before `loose` are
+    read from the left, those after it from the right, and the rest is joined back into `loose`."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    lines = text.splitlines()
+    head_at = next((i for i, line in enumerate(lines[:5]) if "idImpianto" in line), None)
+    if head_at is None:
+        raise FuelDataError(f"the {what} file has no header line; the Ministry may have changed its format")
+    extracted = re.search(r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}", "\n".join(lines[:head_at]))
+    header = lines[head_at]
+    sep = "|" if header.count("|") >= header.count(";") else ";"
+    head = [h.strip() for h in header.split(sep)]
+    missing = [n for n in needed if n not in head]
+    if missing:
+        raise FuelDataError(f"the {what} file lacks the columns {missing}; the Ministry may have changed its format")
+    idx = {n: head.index(n) for n in needed}
+    li = head.index(loose) if loose in head else None
+    rows, bad = [], 0
+    for line in lines[head_at + 1:]:
+        if not line.strip():
+            continue
+        f = line.split(sep)
+        while len(f) > len(head) and not f[-1].strip():
+            f.pop()  # trailing separators
+        if len(f) > len(head) and li is not None:
+            extra = len(f) - len(head)
+            f = f[:li] + [sep.join(f[li:li + extra + 1])] + f[li + extra + 1:]
+        if len(f) != len(head):
+            bad += 1
+            continue
+        rows.append({n: f[i].strip() for n, i in idx.items()})
+    if not rows:
+        raise FuelDataError(f"the {what} file has no rows")
+    return rows, extracted.group(0) if extracted else None, bad
+
+
+STATION_COLS = ["idImpianto", "Bandiera", "Nome Impianto", "Indirizzo", "Comune", "Latitudine", "Longitudine"]
+PRICE_COLS = ["idImpianto", "descCarburante", "prezzo", "isSelf", "dtComu"]
+
+
+def fuel_data(now: dt.datetime | None = None) -> tuple[list[dict], list[dict], dict]:
+    """The Ministry's stations and prices, cached in <home>/fuel/. Downloaded again once the cached
+    prices are older than today and the day's file should be out (at most once an hour); if that fails,
+    the cached files are used with a warning."""
+    now = now or dt.datetime.now()
+    folder = usage_path() / "fuel"
+    paths = {"stations": folder / "stations.csv", "prices": folder / "prices.csv"}
+
+    def parse(raw):
+        st, ext, bad1 = fuel_table(raw["stations"], STATION_COLS, "stations", loose="Nome Impianto")
+        pr, ext2, bad2 = fuel_table(raw["prices"], PRICE_COLS, "prices")
+        return st, pr, {"extracted": ext2 or ext, "unreadable_rows": bad1 + bad2}
+
+    cached = None
+    if all(p.exists() for p in paths.values()):
+        try:
+            cached = parse({k: p.read_bytes() for k, p in paths.items()})
+            age = now.timestamp() - paths["prices"].stat().st_mtime
+        except (OSError, FuelDataError):
+            cached = None  # a damaged cache: download again
+    if cached:
+        day = parse_fuel_date(cached[2]["extracted"] or "")
+        current = day is not None and (day >= now.date() or (
+            day >= now.date() - dt.timedelta(days=1) and now.hour < FUEL_PUBLISHED_HOUR))
+        if current or age < FUEL_RETRY_SECONDS:
+            return cached[0], cached[1], {**cached[2], "downloaded_now": False}
+    try:
+        raw = {"stations": fuel_download(FUEL_STATIONS_URL), "prices": fuel_download(FUEL_PRICES_URL)}
+        st, pr, info = parse(raw)  # only files that parse are kept
+    except FuelDataError as e:
+        if not cached:
+            raise
+        return cached[0], cached[1], {**cached[2], "downloaded_now": False,
+                                      "warning": f"couldn't get newer fuel data ({e}); using the saved copy"}
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for k, p in paths.items():
+            tmp = p.with_suffix(".tmp")
+            tmp.write_bytes(raw[k])
+            os.replace(tmp, p)
+    except OSError:
+        pass  # caching is only a saving; the search goes on
+    return st, pr, {**info, "downloaded_now": True}
+
+
+def parse_fuel_date(v: str) -> dt.date | None:
+    for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(v.strip(), fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def fuel_candidates(stations: list[dict], prices: list[dict], area: dict, params: dict,
+                    today: dt.date | None = None) -> tuple[list[dict], dict]:
+    """Stations within the radius that report a price for the fuel, as rank() candidates."""
+    today = today or dt.date.today()
+    fuel = params["fuel"]
+    near = {}
+    for s in stations:
+        try:
+            loc = {"lat": float(s["Latitudine"].replace(",", ".")), "lng": float(s["Longitudine"].replace(",", "."))}
+        except ValueError:
+            continue
+        if not (35.0 <= loc["lat"] <= 47.5 and 6.0 <= loc["lng"] <= 19.0):
+            continue  # missing, zero or swapped coordinates: not in Italy
+        if distance_to_area_km(loc, area) <= params["radius_km"]:
+            near[s["idImpianto"]] = (s, loc)
+    best = {}
+    for p in prices:
+        sid = p["idImpianto"]
+        if sid not in near or p["descCarburante"].strip().lower() != fuel.lower():
+            continue
+        is_self = p["isSelf"].strip() == "1"
+        if not is_self and fuel in SELF_ONLY_FUELS:
+            continue
+        try:
+            eur = float(p["prezzo"].replace(",", "."))
+        except ValueError:
+            continue
+        if not 0.2 <= eur <= 5.0:
+            continue
+        day = parse_fuel_date(p["dtComu"])
+        rank_key = (is_self, day or dt.date.min)
+        if sid not in best or rank_key > best[sid]["key"]:
+            best[sid] = {"key": rank_key, "eur": eur, "day": day, "self": is_self}
+    what = f"no self-service {fuel.lower()} price" if fuel in SELF_ONLY_FUELS else f"no {fuel} price"
+    no_price = [near[sid][0] for sid in near if sid not in best]
+    dropped = {what: [f"{s['Bandiera'] or s['Nome Impianto']}, {s['Indirizzo']}" for s in no_price]} if no_price else {}
+    cands = []
+    for sid, b in best.items():
+        s, loc = near[sid]
+        flags = []
+        stale = b["day"] is None or (today - b["day"]).days > FUEL_STALE_DAYS
+        if b["day"] is None:
+            flags.append("price date unknown, may have changed")
+        elif stale:
+            flags.append(f"price from {b['day']:%d/%m}, may have changed")
+        if not b["self"]:
+            flags.append("full-service price")
+        brand = s["Bandiera"] or s["Nome Impianto"] or "Distributore"
+        cands.append({"name": brand, "address": f"{s['Indirizzo']}, {s['Comune'].title()}".strip(", "),
+                      "location": loc, "location_approx": False,
+                      "maps_url": f"https://www.google.com/maps/search/?api=1&query={loc['lat']},{loc['lng']}",
+                      "status": None, "utc_offset": None, "rating": None, "reviews": None, "price": None,
+                      "hours": None, "open": None, "open_now": None, "types": [], "flags_extra": flags,
+                      "stale": stale, "station_id": sid,
+                      "extra": {"brand": brand, "fuel": fuel, "fuel_price_eur": b["eur"],
+                                "price_reported": b["day"].isoformat() if b["day"] else None,
+                                "self_service": b["self"]}})
+    return cands, dropped
+
+
+def fuel_price_scores(cands: list[dict]) -> None:
+    """Cheapest scores 1; a spread under FUEL_MIN_SPREAD counts for less; stale prices score lower."""
+    if not cands:
+        return
+    eurs = [c["extra"]["fuel_price_eur"] for c in cands]
+    lo, hi = min(eurs), max(eurs)
+    spread = max(hi - lo, FUEL_MIN_SPREAD)
+    for c in cands:
+        sc = 1.0 - (c["extra"]["fuel_price_eur"] - lo) / spread
+        c["price_score"] = sc * FUEL_STALE_FACTOR if c["stale"] else sc
+
+
+def match_google(cands: list[dict], places: list[dict]) -> int:
+    """Give each station the Google petrol station within FUEL_MATCH_KM of it (closest pairs first)."""
+    gp = [g for g in (from_api(p) for p in places) if g["location"] and "gas_station" in (g["types"] or [])]
+    pairs = sorted((haversine_km(c["location"], g["location"]), i, j)
+                   for i, c in enumerate(cands) for j, g in enumerate(gp))
+    used_c, used_g, n = set(), set(), 0
+    for d, i, j in pairs:
+        if d > FUEL_MATCH_KM:
+            break
+        if i in used_c or j in used_g:
+            continue
+        used_c.add(i)
+        used_g.add(j)
+        c, g = cands[i], gp[j]
+        c.update({"name": g["name"], "rating": g["rating"], "reviews": g["reviews"], "maps_url": g["maps_url"],
+                  "status": g["status"], "utc_offset": g["utc_offset"], "hours": g["hours"],
+                  "open_now": g["open_now"]})
+        n += 1
+    return n
+
+
 # ---------------------------------------------------------------- ranking
 
 def rank(cands: list[dict], params: dict, area: dict | None) -> dict:
     rated = [c["rating"] for c in cands if isinstance(c.get("rating"), (int, float))]
     prior = sum(rated) / len(rated) if rated else 4.0
+    wts = params["weights"]
+    price_asked = wts["price"] >= PRICE_ASKED_AT
     when = None
     if params.get("open_at"):
         when = (params["open_at"]["day"], params["open_at"]["minute"])
@@ -665,11 +922,13 @@ def rank(cands: list[dict], params: dict, area: dict | None) -> dict:
             drop("closed down (permanently or temporarily)", c)
             continue
         rating = c.get("rating") if isinstance(c.get("rating"), (int, float)) else None
+        flags.extend(c.get("flags_extra") or [])
         if rating is None:
             if params.get("min_rating") is not None or params["min_reviews"]:
                 drop("no rating", c)
                 continue
-            flags.append("no rating")
+            if not c.get("quiet_no_rating"):
+                flags.append("no rating")
         elif params.get("min_rating") is not None and rating < params["min_rating"]:
             drop(f"rating below {params['min_rating']:g}", c)
             continue
@@ -719,12 +978,20 @@ def rank(cands: list[dict], params: dict, area: dict | None) -> dict:
         # radius, so being at its edge costs half the distance score, not all of it; unknown is the middle.
         quality = min(max((adjusted - 3.5) / 1.5, 0.0), 1.0)
         dscore = 0.75 if dist is None else 1.0 - 0.5 * min(dist / params["radius_km"], 1.0)
-        score = 100 * (params["weights"]["quality"] * quality + params["weights"]["distance"] * dscore)
+        # price: a fuel price score set by the caller, else Google's band; unknown is the middle
+        pscore = c.get("price_score")
+        if pscore is None:
+            pscore = PRICE_SCORE.get(c.get("price"))
+        if pscore is None:
+            pscore = 0.5
+            if price_asked and not params.get("price"):  # the price filter above flags it already
+                flags.append(f"price unknown ({c['price_text']})" if c.get("price_text") else "price unknown")
+        score = 100 * (wts["quality"] * quality + wts["distance"] * dscore + wts["price"] * pscore)
         kept.append({"name": c["name"], "address": c["address"], "rating": rating, "reviews": reviews,
                      "adjusted_rating": round(adjusted, 2),
                      "distance_km": None if dist is None else round(dist, 2),
-                     "price": c.get("price"), "open": is_open, "score": round(score, 1),
-                     "flags": flags, "maps_url": c["maps_url"]})
+                     "price": c.get("price"), **(c.get("extra") or {}), "open": is_open,
+                     "score": round(score, 1), "flags": flags, "maps_url": c["maps_url"]})
     kept.sort(key=lambda r: (-r["score"], -(r["reviews"] or 0), r["name"]))
     for i, r in enumerate(kept, 1):
         r["rank"] = i
@@ -734,7 +1001,11 @@ def rank(cands: list[dict], params: dict, area: dict | None) -> dict:
 
 
 def describe_filters(params: dict) -> dict:
-    f = {"query": params["query"], "radius_km": params["radius_km"], "weights": params["weights"]}
+    f = {"query": params["query"], "radius_km": params["radius_km"],
+         "weights": {k: round(v, 2) for k, v in params["weights"].items()}}
+    if params.get("fuel"):
+        f["fuel"] = params["fuel"]
+        f["self_service_only"] = params["fuel"] in SELF_ONLY_FUELS
     for k in ("type", "min_rating", "price"):
         if params.get(k) is not None:
             f[k] = params[k]
@@ -778,8 +1049,94 @@ def cap_ok(planned: dict, allow_paid: bool) -> bool:
     return True
 
 
+def get_anchor(params: dict, key: str | None) -> tuple[dict, dict, list[str]]:
+    warnings = []
+    if params.get("anchor_location"):
+        loc = params["anchor_location"]
+        anchor = {"name": params["anchor"] or "given coordinates", "address": "", "location": loc, "area": None,
+                  "types": []}
+    else:
+        anchor = resolve_anchor(params["anchor"], params, key)
+    area = anchor["area"] if params["anchor_area"] and anchor.get("area") else point_area(anchor["location"])
+    if not anchor.get("area") and params.get("anchor_extra_km"):
+        area = expand_area(area, params["anchor_extra_km"])
+    size = area_size_km(area)
+    town = {"locality", "postal_town", "administrative_area_level_3"} & set(anchor.get("types") or [])
+    if size > LARGE_ANCHOR_KM and not town:
+        warnings.append(f"the anchor is a large area ({size:.0f} km across); distances are measured to its "
+                        f"edge. Name a more specific landmark if that's not what the user meant.")
+    return anchor, area, warnings
+
+
+def anchor_out(anchor: dict, area: dict) -> dict:
+    return {"name": anchor["name"], "address": anchor["address"], "location": anchor["location"],
+            "measured_from": "area" if area["low"] != area["high"] else "point",
+            "area_km_across": round(area_size_km(area), 2)}
+
+
+def cmd_fuel(args, params: dict) -> int:
+    key = get_key()
+    anchor_calls = 0 if params.get("anchor_location") else 1
+    pages = math.ceil(params["max_results"] / 20) if params["ratings"] and key else 0
+    if args.dry_run:
+        note = "nothing was sent"
+        if anchor_calls and not key:
+            note += "; the real run would stop (exit 3): no API key and no anchor_location"
+        emit({"dry_run": True, "params": describe_filters(params), "note": note,
+              "planned_requests": {"pro (anchor)": anchor_calls, "enterprise (ratings), at most": pages,
+                                   "fuel data": "the Ministry's two files, free, at most once a day"},
+              "usage": usage_report()})
+        return 0
+    if anchor_calls and not key:
+        print(f"error: no API key: fuel prices need none, but finding the anchor does. Give \"anchor_location\" "
+              f"(browser fallback, step 6 in SKILL.md) or set {KEY_ENV}", file=sys.stderr)
+        return 3
+    if (anchor_calls or pages) and not cap_ok({"pro": anchor_calls, "enterprise": pages}, args.allow_paid):
+        return 4
+    stations, prices, info = fuel_data()  # the free download first: no billed request if it fails
+    anchor, area, warnings = get_anchor(params, key)
+    if info.get("warning"):
+        warnings.append(info["warning"])
+    if info["unreadable_rows"]:
+        warnings.append(f"{info['unreadable_rows']} rows of the Ministry's files couldn't be read; "
+                        "a station may be missing")
+    if not pages and (params.get("min_rating") is not None or params["min_reviews"]):
+        params = dict(params, min_rating=None, min_reviews=0)
+        warnings.append("the rating filters were ignored: no Google ratings were fetched")
+    cands, dropped0 = fuel_candidates(stations, prices, area, params)
+    requests = matched = 0
+    if pages and cands:
+        places, requests, _ = fetch_places(params, expand_area(area, params["radius_km"]), key)
+        matched = match_google(cands, places)
+        if len(places) >= 60:
+            warnings.append("Google returned its maximum of 60 places, so some stations may lack a rating.")
+    else:
+        for c in cands:
+            c["quiet_no_rating"] = True
+        if not cands:
+            pass
+        elif not key:
+            warnings.append("no Google ratings: no API key; ranked by price and distance only")
+        elif not params["ratings"]:
+            warnings.append("no Google ratings: not requested; ranked by price and distance only")
+    fuel_price_scores(cands)
+    ranked = rank(cands, params, area)
+    for reason, names in dropped0.items():
+        ranked["dropped"][reason] = {"count": len(names), "examples": names[:25]}
+    emit({"anchor": anchor_out(anchor, area), "filters": describe_filters(params),
+          "source": "ministry_fuel_prices" + ("+google_places_api" if requests else ""),
+          "fuel_data": {"extracted": info["extracted"], "downloaded_now": info["downloaded_now"],
+                        "stale_after_days": FUEL_STALE_DAYS,
+                        "source": "Ministero delle Imprese e del Made in Italy, Osservaprezzi carburanti"},
+          "candidates": len(cands), "google_requests": requests, "google_matched": matched, **ranked,
+          "warnings": warnings, "usage": usage_report()})
+    return 0
+
+
 def cmd_search(args) -> int:
     params = load_params(args.params)
+    if params.get("fuel"):
+        return cmd_fuel(args, params)
     pages = math.ceil(params["max_results"] / 20)
     anchor_calls = 0 if params.get("anchor_location") else 1
     if args.dry_run:
@@ -797,19 +1154,7 @@ def cmd_search(args) -> int:
         return 3
     if not cap_ok({"pro": anchor_calls, "enterprise": pages}, args.allow_paid):
         return 4
-    warnings = []
-    if params.get("anchor_location"):
-        loc = params["anchor_location"]
-        anchor = {"name": params["anchor"] or "given coordinates", "address": "", "location": loc, "area": None,
-                  "types": []}
-    else:
-        anchor = resolve_anchor(params["anchor"], params, key)
-    area = anchor["area"] if params["anchor_area"] and anchor.get("area") else point_area(anchor["location"])
-    size = area_size_km(area)
-    town = {"locality", "postal_town", "administrative_area_level_3"} & set(anchor.get("types") or [])
-    if size > LARGE_ANCHOR_KM and not town:
-        warnings.append(f"the anchor is a large area ({size:.0f} km across); distances are measured to its "
-                        f"edge. Name a more specific landmark if that's not what the user meant.")
+    anchor, area, warnings = get_anchor(params, key)
     places, requests, mode = fetch_places(params, expand_area(area, params["radius_km"]), key)
     if mode == "bias":
         warnings.append("Google refused a hard area limit for this query, so results were only biased "
@@ -818,9 +1163,7 @@ def cmd_search(args) -> int:
         warnings.append("Google returns at most 60 places per search; narrow the radius or add a type "
                         "if good places may be missing.")
     ranked = rank([from_api(p) for p in places], params, area)
-    emit({"anchor": {"name": anchor["name"], "address": anchor["address"], "location": anchor["location"],
-                     "measured_from": "area" if area["low"] != area["high"] else "point",
-                     "area_km_across": round(size, 2)},
+    emit({"anchor": anchor_out(anchor, area),
           "filters": describe_filters(params), "source": "google_places_api",
           "candidates": len(places), "search_requests": requests, **ranked,
           "warnings": warnings, "usage": usage_report()})
@@ -892,6 +1235,9 @@ def main(argv=None) -> int:
     except ParamError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except FuelDataError as e:
+        print(f"error: fuel price data: {e}", file=sys.stderr)
+        return 5
     except ApiError as e:
         print(f"error: Places API: {e}", file=sys.stderr)
         return 5

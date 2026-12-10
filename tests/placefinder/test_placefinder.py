@@ -171,12 +171,14 @@ class Params(unittest.TestCase):
             pf.normalize_params({**BASIC, "price": "€€€€€"})
 
     def test_weights_are_normalised(self):
-        p = pf.normalize_params({**BASIC, "weights": {"quality": 3, "distance": 1}})
-        self.assertEqual(p["weights"], {"quality": 0.75, "distance": 0.25})
+        p = pf.normalize_params({**BASIC, "weights": {"quality": 3, "distance": 1, "price": 0}})
+        self.assertEqual(p["weights"], {"quality": 0.75, "distance": 0.25, "price": 0.0})
+        p = pf.normalize_params({**BASIC, "weights": {"quality": 0.7, "distance": 0.2}})  # price keeps 0.1
+        self.assertAlmostEqual(p["weights"]["price"], 0.1)
 
     def test_defaults(self):
         p = pf.normalize_params(BASIC)
-        self.assertEqual((p["radius_km"], p["weights"]["quality"], p["max_results"], p["top"]), (1.5, 0.7, 60, 10))
+        self.assertEqual((p["radius_km"], p["weights"]["quality"], p["max_results"], p["top"]), (1.5, 0.6, 60, 10))
 
     def test_errors_name_the_parameter(self):
         for bad, word in [({"anchor": "x"}, "query"), ({"query": "x"}, "anchor"),
@@ -560,6 +562,271 @@ class ReviewFixes(Base):
         self.assertIn("<key>", err)
         self.assertEqual(captured["headers"].get("X-goog-api-key"), FAKE_KEY)
         self.assertNotIn(FAKE_KEY, captured["url"])
+
+
+# ---------------------------------------------------------------- price weight and fuel mode
+
+import datetime as _dt  # noqa: E402
+
+TODAY = _dt.date.today()
+
+
+def ago(days):
+    return (TODAY - _dt.timedelta(days=days)).strftime("%d/%m/%Y 08:30:00")
+
+
+def at(km):
+    g = north(km)
+    return g["latitude"], g["longitude"]
+
+
+# Invented stations around ANCHOR: (id, brand, km north, [(fuel, price, self, days ago)])
+STATIONS = [
+    ("101", "Brand A", 0.5, [("Benzina", "1.850", "1", 1), ("Benzina", "2.000", "0", 1), ("Gasolio", "2.100", "1", 1)]),
+    ("102", "Brand B", 1.0, [("Benzina", "1.800", "1", 10)]),          # cheapest, but stale
+    ("103", "Brand C", 0.3, [("Benzina", "1.900", "0", 0)]),           # full service only
+    ("104", "Brand D", 5.0, [("Benzina", "1.700", "1", 0)]),           # outside the radius
+    ("105", "Brand E", None, [("Benzina", "1.600", "1", 0)]),          # no coordinates
+    ("106", "Brand F", 1.2, [("Benzina", "1.820", "1", 0), ("GPL", "0.750", "0", 0)]),
+]
+
+
+def fuel_files(sep="|", stations=STATIONS, header=True):
+    st = ["Estrazione del " + TODAY.isoformat()]
+    if header:
+        st.append(sep.join(["idImpianto", "Gestore", "Bandiera", "Tipo Impianto", "Nome Impianto", "Indirizzo",
+                            "Comune", "Provincia", "Latitudine", "Longitudine"]))
+    pr = ["Estrazione del " + TODAY.isoformat(), sep.join(["idImpianto", "descCarburante", "prezzo", "isSelf", "dtComu"])]
+    for sid, brand, km, prices in stations:
+        lat, lng = at(km) if km is not None else (0.0, 0.0)
+        st.append(sep.join([sid, "Gestore srl", brand, "Stradale", f"Impianto {sid}", f"Via Prova {sid}",
+                            "TESTTOWN", "TT", str(lat), str(lng)]))
+        for fuel, price, is_self, days in prices:
+            pr.append(sep.join([sid, fuel, price, is_self, ago(days)]))
+    return {pf.FUEL_STATIONS_URL: "\n".join(st).encode("utf-8"), pf.FUEL_PRICES_URL: "\n".join(pr).encode("utf-8")}
+
+
+class FakeFuel:
+    def __init__(self, files):
+        self.files, self.calls = files, []
+
+    def __call__(self, url):
+        self.calls.append(url)
+        return self.files[url]
+
+
+def gas_place(pid, name, km, rating=4.5, reviews=200, types=("gas_station",)):
+    p = place(pid, name, rating=rating, reviews=reviews, km=km)
+    p["types"] = list(types)
+    return p
+
+
+FUEL = {"fuel": "benzina", "anchor": "Testpark, Testtown"}
+
+
+class PriceWeight(Base):
+    def test_price_band_breaks_a_tie(self):
+        out = self.search(BASIC, Fake([{"places": [place("a", "Pricey", price="expensive"),
+                                                      place("b", "Thrifty", price="inexpensive")]}]))
+        self.assertEqual([r["name"] for r in out["results"]], ["Thrifty", "Pricey"])
+
+    def test_price_weight_small_by_default(self):
+        # a much better rating still beats a cheaper place at the default weights
+        out = self.search(BASIC, Fake([{"places": [place("a", "Great", rating=4.9, reviews=400, price="expensive"),
+                                                      place("b", "Cheap", rating=4.0, reviews=400, price="inexpensive")]}]))
+        self.assertEqual(out["results"][0]["name"], "Great")
+        out = self.search({**BASIC, "weights": {"quality": 0.2, "distance": 0.1, "price": 0.7}},
+                          Fake([{"places": [place("a", "Great", rating=4.9, reviews=400, price="expensive"),
+                                            place("b", "Cheap", rating=4.0, reviews=400, price="inexpensive")]}]))
+        self.assertEqual(out["results"][0]["name"], "Cheap")
+
+    def test_price_unknown_flagged_only_when_price_matters(self):
+        page = {"places": [place("a", "NoPrice")]}
+        out = self.search(BASIC, Fake([page]))
+        self.assertNotIn("price unknown", out["results"][0]["flags"])
+        out = self.search({**BASIC, "weights": {"quality": 0.4, "distance": 0.2, "price": 0.4}},
+                          Fake([{"places": [place("a", "NoPrice")]}]))
+        self.assertIn("price unknown", out["results"][0]["flags"])
+
+    def test_bad_weights(self):
+        for bad in ({"quality": -1}, {"speed": 1}, "fast", {"quality": 0, "distance": 0, "price": 0}):
+            with self.assertRaises(pf.ParamError):
+                pf.normalize_params({**BASIC, "weights": bad})
+
+
+class Fuel(Base):
+    def setUp(self):
+        super().setUp()
+        self.fuel = FakeFuel(fuel_files())
+        pf.FUEL_TRANSPORT = self.fuel
+
+    def tearDown(self):
+        pf.FUEL_TRANSPORT = None
+        super().tearDown()
+
+    def test_params(self):
+        p = pf.normalize_params(FUEL)
+        self.assertEqual((p["fuel"], p["type"], p["query"]), ("Benzina", "gas_station", pf.FUEL_DEFAULT_QUERY))
+        self.assertAlmostEqual(p["weights"]["price"], 0.5)
+        self.assertEqual(pf.normalize_params({**FUEL, "fuel": "Diesel"})["fuel"], "Gasolio")
+        with self.assertRaises(pf.ParamError):
+            pf.normalize_params({**FUEL, "fuel": "kerosene"})
+
+    def test_self_service_prices_ranked_with_stale_flag(self):
+        google = {"places": [gas_place("g1", "Google Station A", 0.5 + 0.03),       # 30 m from Brand A
+                             gas_place("g2", "Supermarket", 1.2, types=("supermarket",))]}
+        fake = Fake([google])
+        out = self.search(FUEL, fake)
+        names = [r["name"] for r in out["results"]]
+        self.assertEqual(sorted(names), ["Brand B", "Brand F", "Google Station A"])
+        self.assertTrue(all(r["self_service"] and r["fuel"] == "Benzina" for r in out["results"]))
+        a = next(r for r in out["results"] if r["name"] == "Google Station A")
+        self.assertEqual((a["fuel_price_eur"], a["rating"], a["reviews"]), (1.85, 4.5, 200))
+        b = next(r for r in out["results"] if r["name"] == "Brand B")
+        self.assertTrue(any(f.startswith("price from") for f in b["flags"]))
+        f = next(r for r in out["results"] if r["name"] == "Brand F")
+        self.assertIsNone(f["rating"], "a supermarket must not lend its rating to a station")
+        self.assertEqual(out["dropped"]["no self-service benzina price"]["count"], 1)
+        self.assertEqual(out["google_matched"], 1)
+        self.assertEqual([c["body"].get("includedType") for c in fake.calls[1:]], ["gas_station"])
+
+    def test_no_key_works_with_anchor_location(self):
+        os.environ.pop(pf.KEY_ENV)
+        code, _, err = self.run_cli("search", json.dumps(FUEL), fake=Fake([]))
+        self.assertEqual(code, 3)
+        self.assertIn("anchor_location", err)
+        fake = Fake([])
+        out = self.search({**FUEL, "anchor_location": ANCHOR}, fake)
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(len(out["results"]), 3)
+        self.assertTrue(any("no Google ratings" in w for w in out["warnings"]))
+        self.assertFalse(any("no rating" in r["flags"] for r in out["results"]))
+        self.assertEqual(out["usage"]["pro"]["requests"] + out["usage"]["enterprise"]["requests"], 0)
+
+    def test_ratings_false_spends_only_the_anchor(self):
+        fake = Fake([])
+        self.search({**FUEL, "ratings": False}, fake)
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_downloaded_at_most_once_a_day(self):
+        first = self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        second = self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        self.assertEqual(len(self.fuel.calls), 2)
+        self.assertTrue(first["fuel_data"]["downloaded_now"])
+        self.assertFalse(second["fuel_data"]["downloaded_now"])
+        self.assertEqual(first["fuel_data"]["extracted"], TODAY.isoformat())
+
+    def test_other_fuels_and_separator(self):
+        pf.FUEL_TRANSPORT = FakeFuel(fuel_files(sep=";"))
+        out = self.search({**FUEL, "fuel": "gasolio", "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        self.assertEqual([(r["name"], r["fuel_price_eur"]) for r in out["results"]], [("Brand A", 2.1)])
+        out = self.search({**FUEL, "fuel": "gpl", "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        self.assertEqual(out["results"][0]["name"], "Brand F")
+        self.assertIn("full-service price", out["results"][0]["flags"])
+
+    def test_broken_file_is_an_error_and_not_cached(self):
+        pf.FUEL_TRANSPORT = FakeFuel(fuel_files(header=False))
+        code, _, err = self.run_cli("search", json.dumps({**FUEL, "anchor_location": ANCHOR, "ratings": False}),
+                                    fake=Fake([]))
+        self.assertEqual(code, 5)
+        self.assertIn("fuel price data", err)
+        self.assertFalse(list((self.tmp / "home").glob("fuel/*.csv")))
+
+    def test_download_failure_is_an_error(self):
+        def boom(url):
+            raise pf.FuelDataError(f"can't download {url}: offline")
+        pf.FUEL_TRANSPORT = boom
+        code, _, err = self.run_cli("search", json.dumps({**FUEL, "anchor_location": ANCHOR}), fake=Fake([]))
+        self.assertEqual(code, 5)
+        self.assertIn("offline", err)
+
+    def test_dry_run_sends_and_downloads_nothing(self):
+        fake = Fake([])
+        out = self.search(FUEL, fake, "--dry-run")
+        self.assertTrue(out["dry_run"])
+        self.assertEqual((fake.calls, self.fuel.calls), ([], []))
+
+    def test_stale_price_scores_lower(self):
+        cands = [{"extra": {"fuel_price_eur": 1.8}, "stale": True}, {"extra": {"fuel_price_eur": 1.8}, "stale": False}]
+        pf.fuel_price_scores(cands)
+        self.assertAlmostEqual(cands[0]["price_score"], pf.FUEL_STALE_FACTOR * cands[1]["price_score"])
+
+    def test_separator_in_name_trailing_separators_crlf_and_comma_decimals(self):
+        files = fuel_files(sep=";")
+        st = files[pf.FUEL_STATIONS_URL].decode()
+        st = st.replace("Impianto 101", '"Impianto; 101" | x')  # literal quotes, separator in the name
+        st = "\n".join(line + ";" if line.startswith("106;") else line for line in st.split("\n"))
+        st += "\n999;broken row"
+        pr = files[pf.FUEL_PRICES_URL].decode().replace("1.850", "1,850")
+        pf.FUEL_TRANSPORT = FakeFuel({pf.FUEL_STATIONS_URL: st.replace("\n", "\r\n").encode(),
+                                      pf.FUEL_PRICES_URL: pr.replace("\n", "\r\n").encode()})
+        out = self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        got = {r["name"]: r for r in out["results"]}
+        self.assertEqual(sorted(got), ["Brand A", "Brand B", "Brand F"])
+        self.assertEqual(got["Brand A"]["fuel_price_eur"], 1.85)
+        self.assertEqual(got["Brand A"]["address"], "Via Prova 101, Testtown")
+        self.assertTrue(any("1 rows" in w for w in out["warnings"]), out["warnings"])
+
+    def test_failed_download_sends_no_billed_request(self):
+        def boom(url):
+            raise pf.FuelDataError("offline")
+        pf.FUEL_TRANSPORT = boom
+        fake = Fake([])
+        code, _, _ = self.run_cli("search", json.dumps(FUEL), fake=fake)
+        self.assertEqual((code, fake.calls), (5, []))
+
+    def test_offline_uses_the_saved_copy(self):
+        self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        for f in (self.tmp / "home" / "fuel").glob("*.csv"):
+            os.utime(f, (0, 0))  # saved long ago
+        def boom(url):
+            raise pf.FuelDataError("offline")
+        pf.FUEL_TRANSPORT = boom
+        stations, prices, info = pf.fuel_data(_dt.datetime.combine(TODAY + _dt.timedelta(days=1), _dt.time(12)))
+        self.assertIn("saved copy", info["warning"])
+        self.assertTrue(stations and prices)
+
+    def test_refreshed_once_the_new_file_is_out(self):
+        self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False}, Fake([]))
+        for f in (self.tmp / "home" / "fuel").glob("*.csv"):
+            os.utime(f, (0, 0))
+        tomorrow = TODAY + _dt.timedelta(days=1)
+        pf.fuel_data(_dt.datetime.combine(tomorrow, _dt.time(7)))   # before 9: yesterday's file is current
+        self.assertEqual(len(self.fuel.calls), 2)
+        pf.fuel_data(_dt.datetime.combine(tomorrow, _dt.time(10)))  # after 9: fetch the new one
+        self.assertEqual(len(self.fuel.calls), 4)
+
+    def test_free_search_ignores_a_broken_counter(self):
+        os.environ.pop(pf.KEY_ENV)
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "usage.json").write_text("{garbage", encoding="utf-8")
+        code, _, err = self.run_cli("search", json.dumps({**FUEL, "anchor_location": ANCHOR}), fake=Fake([]))
+        self.assertEqual(code, 0, err)
+
+    def test_cap_stops_a_billed_fuel_search(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        month = _dt.date.today().strftime("%Y-%m")
+        (home / "usage.json").write_text(json.dumps({month: {"pro": 4999, "enterprise": 999}}), encoding="utf-8")
+        fake = Fake([])
+        code, _, _ = self.run_cli("search", json.dumps(FUEL), fake=fake)
+        self.assertEqual((code, fake.calls, self.fuel.calls), (4, [], []))
+
+    def test_price_filter_and_rating_filters_in_fuel_mode(self):
+        self.assertIsNone(pf.normalize_params({**FUEL, "price": "cheap"})["price"])
+        with self.assertRaises(pf.ParamError):
+            pf.normalize_params({**FUEL, "ratings": "false"})
+        self.assertNotIn("gas", pf.FUEL_KINDS)
+        out = self.search({**FUEL, "anchor_location": ANCHOR, "ratings": False, "min_rating": 4}, Fake([]))
+        self.assertEqual(len(out["results"]), 3)
+        self.assertTrue(any("rating filters were ignored" in w for w in out["warnings"]))
+
+    def test_small_price_gaps_count_less(self):
+        cands = [{"extra": {"fuel_price_eur": 1.850}, "stale": False},
+                 {"extra": {"fuel_price_eur": 1.860}, "stale": False}]
+        pf.fuel_price_scores(cands)
+        self.assertAlmostEqual(cands[1]["price_score"], 0.9)  # one cent of a 10-cent minimum spread
 
 
 if __name__ == "__main__":

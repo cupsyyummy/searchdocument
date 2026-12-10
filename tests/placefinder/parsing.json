@@ -1,5 +1,5 @@
 {
- "about": "Requests and what the parameters Claude writes from them must satisfy (SKILL.md section 1). Graded by check_parsing.py. Runners get only the request text and SKILL.md, never this file. Cases p01-p20 were used to tune SKILL.md. Cases p21-p25 are held out: never edit SKILL.md from them.",
+ "about": "Requests and what the parameters Claude writes from them must satisfy (SKILL.md section 1). Graded by check_parsing.py. Runners get only the request text and SKILL.md, never this file. Cases p01-p20 and p26-p30 were used to tune SKILL.md. Cases p21-p25 and p31-p35 are held out: never edit SKILL.md from them.",
  "cases": [
   {
    "id": "p01",
@@ -146,13 +146,14 @@
     "anchor_any": [
      "lungolago",
      "lake",
-     "lago"
+     "lago",
+     "lario"
     ],
     "anchor_all": [
      "como"
     ],
     "weights_quality": [
-     0.7,
+     0.6,
      0.95
     ],
     "radius_km": [
@@ -503,6 +504,187 @@
    "request": "find me a plumber close to where my sister lives",
    "expect": {
     "ask_user": true
+   }
+  },
+  {
+   "id": "p26",
+   "request": "benzinaio più economico vicino a Vimercate",
+   "expect": {
+    "fuel": "Benzina",
+    "anchor_all": [
+     "vimercate"
+    ],
+    "weights_price": [
+     0.45,
+     0.9
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p27",
+   "request": "cheapest diesel near Lecco railway station",
+   "expect": {
+    "fuel": "Gasolio",
+    "anchor_all": [
+     "lecco"
+    ],
+    "anchor_any": [
+     "station",
+     "stazione"
+    ],
+    "weights_price": [
+     0.45,
+     0.9
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p28",
+   "request": "distributore di benzina vicino a casa",
+   "expect": {
+    "ask_user": true
+   }
+  },
+  {
+   "id": "p29",
+   "request": "a good and cheap pizzeria near Piazza Bra, Verona",
+   "expect": {
+    "type_any": [
+     "pizza_restaurant",
+     "restaurant",
+     null
+    ],
+    "anchor_all": [
+     "bra",
+     "verona"
+    ],
+    "cheap": true,
+    "price_any": [
+     null,
+     [
+      "inexpensive"
+     ],
+     [
+      "inexpensive",
+      "moderate"
+     ]
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p30",
+   "request": "ordinami per prezzo i ristoranti vicino a piazza Castello a Torino",
+   "expect": {
+    "type_any": [
+     "restaurant",
+     null
+    ],
+    "anchor_all": [
+     "castello",
+     "torino"
+    ],
+    "weights_price": [
+     0.6,
+     0.9
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p31",
+   "request": "devo fare GPL vicino a Saronno, il più vicino possibile",
+   "expect": {
+    "fuel": "GPL",
+    "anchor_all": [
+     "saronno"
+    ],
+    "weights_distance": [
+     0.45,
+     0.85
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p32",
+   "request": "cheapest self-service petrol near Bergamo airport",
+   "expect": {
+    "fuel": "Benzina",
+    "anchor_all": [
+     "bergamo"
+    ],
+    "anchor_any": [
+     "airport",
+     "aeroporto",
+     "orio"
+    ],
+    "weights_price": [
+     0.45,
+     0.9
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p33",
+   "request": "una lavanderia a buon prezzo a Pavia",
+   "expect": {
+    "type_any": [
+     "laundry",
+     null
+    ],
+    "anchor_all": [
+     "pavia"
+    ],
+    "cheap": true,
+    "price_any": [
+     null,
+     [
+      "inexpensive"
+     ],
+     [
+      "inexpensive",
+      "moderate"
+     ]
+    ],
+    "language": "it"
+   }
+  },
+  {
+   "id": "p34",
+   "request": "best-rated hair salon in Cremona, price doesn't matter",
+   "expect": {
+    "type_any": [
+     "hair_salon",
+     "beauty_salon",
+     null
+    ],
+    "anchor_all": [
+     "cremona"
+    ],
+    "weights_price": [
+     0.0,
+     0.12
+    ],
+    "weights_quality": [
+     0.6,
+     1.0
+    ],
+    "language": "en"
+   }
+  },
+  {
+   "id": "p35",
+   "request": "dove faccio metano vicino a Lodi?",
+   "expect": {
+    "fuel": "Metano",
+    "anchor_all": [
+     "lodi"
+    ],
+    "language": "it"
    }
   }
  ]

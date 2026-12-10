@@ -1,0 +1,12 @@
+{
+ "query": "ristorante",
+ "type": "restaurant",
+ "anchor": "Piazza Castello, Torino",
+ "weights": {
+  "quality": 0.2,
+  "distance": 0.1,
+  "price": 0.7
+ },
+ "language": "it",
+ "region": "IT"
+}

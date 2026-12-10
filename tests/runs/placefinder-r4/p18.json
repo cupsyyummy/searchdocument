@@ -1,0 +1,11 @@
+{
+ "query": "sushi",
+ "type": "sushi_restaurant",
+ "anchor": "Porta Venezia, Milano",
+ "open_at": {
+  "time": "20:00"
+ },
+ "min_reviews": 50,
+ "language": "en",
+ "region": "IT"
+}

@@ -1,0 +1,13 @@
+{
+ "query": "parrucchiere",
+ "type": "hair_salon",
+ "anchor": "Cremona",
+ "radius_km": 0.5,
+ "weights": {
+  "quality": 0.85,
+  "distance": 0.05,
+  "price": 0.1
+ },
+ "language": "en",
+ "region": "IT"
+}

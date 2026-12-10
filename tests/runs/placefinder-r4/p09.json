@@ -1,0 +1,12 @@
+{
+ "query": "dentista",
+ "type": "dentist",
+ "anchor": "Lecco",
+ "radius_km": 0.5,
+ "open_at": {
+  "day": "monday",
+  "time": "10:00"
+ },
+ "language": "it",
+ "region": "IT"
+}

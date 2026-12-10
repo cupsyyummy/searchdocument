@@ -1,0 +1,12 @@
+{
+ "query": "pizzeria",
+ "type": "pizza_restaurant",
+ "anchor": "Piazza Bra, Verona",
+ "weights": {
+  "quality": 0.4,
+  "distance": 0.2,
+  "price": 0.4
+ },
+ "language": "en",
+ "region": "IT"
+}

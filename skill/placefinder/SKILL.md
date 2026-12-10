@@ -1,6 +1,6 @@
 ---
 name: placefinder
-description: Find and rank the best places of a kind near a location from Google Maps data (restaurants, hairdressers, cinemas, gyms, pharmacies, mechanics...), filtered and scored by the user's own criteria such as minimum rating, number of reviews, distance, price level and opening day and time. Use when the user asks for the best, a good, or the closest place of some kind near a named place ("a good bike repair shop near Porta Nuova in Turin", "la miglior libreria vicino a piazza della Signoria aperta stasera"). Not for directions or routes, and not for one place the user already named.
+description: Find and rank the best places of a kind near a location from Google Maps data (restaurants, hairdressers, cinemas, gyms, pharmacies, mechanics...), filtered and scored by the user's own criteria such as minimum rating, number of reviews, distance, price level and opening day and time; in Italy, also petrol stations ranked by today's official self-service fuel prices. Use when the user asks for the best, a good, or the closest place of some kind near a named place ("a good bike repair shop near Porta Nuova in Turin", "la miglior libreria vicino a piazza della Signoria aperta stasera"). Not for directions or routes, and not for one place the user already named.
 ---
 
 # placefinder: the best places near somewhere, by the user's criteria
@@ -11,7 +11,7 @@ skill's folder (the "Base directory" shown when it loads).
 
 ## 1. Turn the request into parameters
 
-Write a JSON object. Only `query` and `anchor` are required. Add a filter only when the user asked for
+Write a JSON object. Only `query` and `anchor` are required (for petrol stations, `fuel` and `anchor`). Add a filter only when the user asked for
 it (in words or clearly in meaning); leave everything else at its default.
 
 | Key | Meaning | How to fill it |
@@ -26,10 +26,16 @@ it (in words or clearly in meaning); leave everything else at its default.
 | `price` | list of `inexpensive`, `moderate`, `expensive`, `very_expensive` (or `€`..`€€€€`) | "cheap", "economico" → `["inexpensive"]`; "not too expensive", "prezzi onesti" → `["inexpensive", "moderate"]`; "upscale", "di lusso" → `["expensive", "very_expensive"]` |
 | `open_at` | `{"day": "saturday", "time": "10:00"}` | when the user names a day or a time. Day names in English or Italian, or `today`/`tomorrow`. Leave out `time` when only a day is given ("open on Thursdays": any time that day); leave out `day` when only a time is given ("open at 18:30": today). Parts of the day, on any day: morning → 10:00, lunch → 12:30, afternoon → 15:00, evening, tonight, stasera → 20:00 (today, unless a day is named), late → 22:30. |
 | `open_now` | `true` | "open now", "aperto adesso" (not together with `open_at`) |
-| `weights` | `{"quality": .., "distance": ..}` | default 0.7 / 0.3 (quality first). "closest", "il più vicino" → 0.3 / 0.7; "highest rated", "the very best, distance doesn't matter" → 0.9 / 0.1; "a good one not too far" → default |
+| `weights` | `{"quality": .., "distance": .., "price": ..}` | default 0.6 / 0.3 / 0.1 (quality first, price a small factor). "closest", "il più vicino" → 0.25 / 0.65 / 0.1; "highest rated", "the very best, distance doesn't matter" → 0.85 / 0.05 / 0.1; "cheap", "economico", "spending little", "not too expensive" → 0.4 / 0.2 / 0.4; "sort by price", "cheapest first", "ordina per prezzo" → 0.2 / 0.1 / 0.7; "a good one not too far" → default. Always give all three: a weight left out keeps its default. Fuel searches have their own default (below). |
+| `fuel` | `benzina`, `gasolio`, `gpl` or `metano` | **petrol stations in Italy only**: see "Petrol stations" below |
+| `ratings` | `false` | fuel searches only: skip the Google ratings (saves up to 3 requests) when the user wants prices only |
 | `language` | the language of the **reply's** place names and addresses | the user's language: `"en"`, `"it"` (it doesn't have to match `query`) |
 | `region` | the country searched, two letters | `"IT"`, `"FR"`, ... |
 | `top` | how many to show | default 10; "the best one", "just one" → 3 (the winner plus two runners-up) |
+
+A price filter (`price`) removes places; a price weight only reorders them. Use the filter for "only cheap
+places", the weight for "cheap ones first" or "good and cheap". A plain "cheap X" / "un X economico" gets
+both: the filter and the cheap weights.
 
 When a time is ambiguous ("at 8"), take the reading that fits the kind of place (a bakery or a
 newsagent at 8 is 08:00, a restaurant at 8 is 20:00) and say which you assumed.
@@ -38,6 +44,24 @@ Common types: `barber_shop`, `hair_salon`, `beauty_salon`, `movie_theater`, `res
 `pizza_restaurant`, `italian_restaurant`, `sushi_restaurant`, `cafe`, `bar`, `bakery`, `ice_cream_shop`,
 `gym`, `pharmacy`, `supermarket`, `dentist`, `doctor`, `veterinary_care`, `car_repair`, `hotel`,
 `book_store`, `florist`, `laundry`, `park`, `museum`. For anything else, leave `type` out.
+
+### Petrol stations (Italy)
+
+For a petrol station, fuel or "benzinaio"/"distributore" request in Italy, set `fuel` and leave `query`
+and `type` out (the script fills them in). Prices come from the Ministry's official daily data
+(Osservaprezzi carburanti): the price each station reported, in €/litre.
+- `fuel`: `"benzina"` unless the user names another (diesel/gasolio, GPL, metano). Petrol and diesel use
+  **self-service prices only**; a station with no self-service price for that fuel is left out.
+- Weights default to price 0.5, distance 0.3, quality 0.2. "the closest" →
+  `{"quality": 0.2, "distance": 0.6, "price": 0.2}`; "the cheapest, I don't mind driving" →
+  `{"quality": 0.1, "distance": 0.1, "price": 0.8}`.
+- No `price` filter for fuel (the script ignores it): the litre price is already in the score.
+- "cheapest", "più economico" alone keeps these fuel weights (price already counts most); go to 0.8 only
+  when the user also says distance doesn't matter.
+- A town ("near Seregno") keeps the default radius here (not the 0.5 of the town rule above: by car a
+  little further is fine); for "around"/"in zona" use 3.
+- If the place can't be searched (section "Anchors"), ask only for the place; default the fuel to benzina.
+- Outside Italy there is no fuel data: say so, and search without `fuel` (ratings and distance only).
 
 ### Anchors
 
@@ -80,7 +104,11 @@ Exit codes:
 - `4`: this search would go past the free monthly requests, or the request counter file can't be read.
   Tell the user what the message says; re-run with `--allow-paid` only if they say yes.
 - `5`: the API returned an error. Show the message. "PERMISSION_DENIED" or "API key not valid" usually
-  means Places API (New) isn't enabled for the key (section 5).
+  means Places API (New) isn't enabled for the key (section 5). "fuel price data: ..." means the
+  Ministry's files couldn't be downloaded or read: say so; don't make prices up.
+
+A fuel search with no API key still works if you give `anchor_location` (from the browser, section 4
+step 6): it then shows prices and distances without ratings. Without `anchor_location` it exits with 3.
 
 **Check the anchor in the output first.** If `anchor.name` or `anchor.address` is not the place the user
 meant (another town, a shop with the same name), re-run with a more specific anchor before presenting
@@ -110,6 +138,18 @@ assumptions you chose), then a table of `results` in order:
   it in `dropped`'s examples.
 - If `matched` is 0, say so, say which filter removed the most, and suggest loosening it.
 - End with the usage line if `usage.warning` is present.
+
+**Fuel results** get their own table, in the script's order (price counts most by default):
+
+| # | Station | Petrol self | Reported | Distance | Rating | Why |
+|---|---|---|---|---|---|---|
+| 1 | [Name](maps_url) | 1.839 €/l | 7 Dec | 1.4 km | 4.4★ (355) | cheapest nearby, many reviews |
+
+- Show `fuel_price_eur` with three decimals and `price_reported` as a date. A flag "price from DD/MM,
+  may have changed" goes in Why: that station hasn't reported for over 3 days.
+- Rating: show it when the station matched a Google place; otherwise "–" (`no rating` is not a fault).
+- Say where prices come from (the Ministry's data, `fuel_data.extracted`) and that each is what the
+  station last reported. Name the cheapest and, if it differs, the best compromise of price and distance.
 
 Ratings, hours and prices come from Google and can be out of date. For opening hours on a given day,
 suggest checking the place's page before going.
@@ -150,6 +190,10 @@ it small and say so.
 python "<skill>/scripts/placefinder.py" rank PARAMS --candidates FILE
 ```
 
+**Petrol stations:** don't read the Maps list. Do only step 6 (the anchor's coordinates), then run
+`search` with `fuel` and `anchor_location`: prices come from the Ministry either way, only ratings are
+missing.
+
 Present the results as in section 3, labelled approximate. Name the limits: at most 10 places were
 checked, and distances come from the map links. Mention that an API key gives fuller and more exact
 results.
@@ -164,9 +208,10 @@ keys for them. Tell them:
 2. Create an API key, and restrict it to Places API (New).
 3. Optional, recommended: in the console, set a daily request quota for Places API (New) and a budget
    alert, so a mistake can't run up a bill.
-4. Put the key in an environment variable called `GOOGLE_PLACES_API_KEY`. For example, in PowerShell:
-   `[Environment]::SetEnvironmentVariable("GOOGLE_PLACES_API_KEY", "<key>", "User")`. Then restart Claude
-   Code so the new variable is picked up.
+4. Put the key in an environment variable called `GOOGLE_PLACES_API_KEY`, by running in their own
+   terminal (Command Prompt or PowerShell) `setx GOOGLE_PLACES_API_KEY "THE_KEY"`, with the key
+   copied from the console's **Show key** (it starts with `AIza`). Then restart Claude Code so the new
+   variable is picked up.
 
 The key is read only from that variable. Never write it into a file in a project, a decision log, a
 command line you show, or your reply.
@@ -175,3 +220,5 @@ command line you show, or your reply.
 page, 60 at most). Google gives 5,000 free anchor requests and 1,000 free place requests a month, so about
 330 full searches. `placefinder.py usage` shows this month's count, kept in `~/.placefinder/usage.json`
 on this computer only. Before a search would go past the free requests, the script stops (exit code 4).
+A fuel search costs the same Google requests (anchor plus ratings), or none with `anchor_location` and
+`"ratings": false`; the Ministry's data is free and downloaded at most once a day.

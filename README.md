@@ -75,6 +75,8 @@ Change an earlier decision with `log.py add "..." --why "..." --replaces D-003`;
 
 A third skill, in `skill/placefinder/`. Ask for *"the best barber shop in Monza near the park, open Saturday at 10, cheap"* and Claude turns it into parameters: what to look for, where, how far, minimum rating and reviews, price, opening day and time, and how much quality counts against distance. A script then fetches places from the Google Places API (New), filters and scores them, and Claude shows a ranked table with a Google Maps link for each place. Ratings are weighed by their number of reviews, so 5.0★ from 3 reviews doesn't beat 4.7★ from 800. Places with missing data (no price level, no opening hours) are kept and flagged, not silently dropped.
 
+Price counts too: a small factor by default, more when you ask for cheap places or to sort by price. For petrol stations in Italy (*"benzinaio più economico vicino a Vimercate"*), prices come from the Ministry's free daily open data (Osservaprezzi carburanti): self-service petrol by default, or diesel, GPL or metano. Stations are ranked mostly by €/litre, then distance and Google rating, and prices older than 3 days are flagged. This mode needs no API key if you give the coordinates of the place.
+
 It needs your own Google Places API key in the `GOOGLE_PLACES_API_KEY` environment variable (setup steps in `SKILL.md`). Google's free monthly allowance covers about 330 searches, and the script stops before going past it. Without a key, Claude can fall back to reading Google Maps in a browser, for about 10 places, with approximate results.
 
 ```powershell

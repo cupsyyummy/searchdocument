@@ -1,0 +1,14 @@
+{
+ "query": "cinema",
+ "type": "movie_theater",
+ "anchor": "Città Alta, Bergamo",
+ "radius_km": 2,
+ "min_reviews": 50,
+ "weights": {
+  "quality": 0.85,
+  "distance": 0.05,
+  "price": 0.1
+ },
+ "language": "en",
+ "region": "IT"
+}

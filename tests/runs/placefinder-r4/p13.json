@@ -1,0 +1,11 @@
+{
+ "query": "veterinario",
+ "type": "veterinary_care",
+ "anchor": "Villa Reale, Monza",
+ "open_at": {
+  "day": "saturday",
+  "time": "15:00"
+ },
+ "language": "en",
+ "region": "IT"
+}

@@ -1,0 +1,12 @@
+{
+ "query": "autolavaggio",
+ "anchor": "Stazione di Trieste Centrale, Trieste",
+ "open_now": true,
+ "weights": {
+  "quality": 0.25,
+  "distance": 0.65,
+  "price": 0.1
+ },
+ "language": "en",
+ "region": "IT"
+}

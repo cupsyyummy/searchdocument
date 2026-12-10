@@ -1,0 +1,11 @@
+{
+ "fuel": "gpl",
+ "anchor": "Saronno",
+ "weights": {
+  "quality": 0.2,
+  "distance": 0.6,
+  "price": 0.2
+ },
+ "language": "it",
+ "region": "IT"
+}

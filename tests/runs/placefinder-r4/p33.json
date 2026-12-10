@@ -1,0 +1,16 @@
+{
+ "query": "lavanderia",
+ "type": "laundry",
+ "anchor": "Pavia",
+ "radius_km": 0.5,
+ "price": [
+  "inexpensive"
+ ],
+ "weights": {
+  "quality": 0.4,
+  "distance": 0.2,
+  "price": 0.4
+ },
+ "language": "it",
+ "region": "IT"
+}

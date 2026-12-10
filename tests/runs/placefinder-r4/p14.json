@@ -1,0 +1,19 @@
+{
+ "query": "lavanderia",
+ "type": "laundry",
+ "anchor": "Navigli, Milano",
+ "price": [
+  "inexpensive"
+ ],
+ "weights": {
+  "quality": 0.4,
+  "distance": 0.2,
+  "price": 0.4
+ },
+ "open_at": {
+  "day": "wednesday",
+  "time": "08:00"
+ },
+ "language": "en",
+ "region": "IT"
+}
