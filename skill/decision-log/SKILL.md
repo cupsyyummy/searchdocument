@@ -1,13 +1,14 @@
 ---
 name: decision-log
-description: Keep a log of the decisions made while working on a project (what was chosen and why) in the project's .claude/decisions.md, so they survive context compaction and new sessions without re-reading or re-deciding anything. Use when the user makes a choice that should bind later work beyond the current step (picks one option over another, rules something out, sets a rule or a scope), or asks to record, list, review, change or drop past decisions. Not for routine go-aheads, progress notes, to-do lists or summaries of work done.
+description: Keep a log of the decisions made while working on a project (what was chosen and why) and of the facts found that took real work to find (what, and where it came from), in the project's .claude/decisions.md, so they survive context compaction and new sessions without re-reading, re-running or re-deciding anything. Use when the user makes a choice that should bind later work beyond the current step (picks one option over another, rules something out, sets a rule or a scope), when you find something costly to find again that later work will need (from a long file, a web page, a slow command), or when the user asks to record, list, review, change or drop past decisions or facts. Not for routine go-aheads, progress notes, to-do lists or summaries of work done.
 ---
 
-# decision-log: decisions that survive compaction
+# decision-log: decisions and facts that survive compaction
 
-A decision is settled once it is in the log. After `/compact` (or in a new session, if the hook is set up
-that way) the active decisions are put back into your context automatically, so you don't re-read
-material or ask again about things already decided.
+A decision is settled once it is in the log, and a fact recorded there needn't be found again. After
+`/compact` (or in a new session, if the hook is set up that way) the active decisions and facts are put
+back into your context automatically, so you don't re-read material or ask again about things already
+decided.
 
 The script is `<skill>/scripts/log.py` (`<skill>` is this skill's folder, the "Base directory" shown when
 it loads). Run it with `python` **from the folder the session started in**, not a subfolder you have
@@ -18,7 +19,7 @@ Outside a project, `add` refuses: ask the user whether to create a `.claude` fol
 folder (then the log is reloaded like any other). `--file PATH` also works, but a log kept there is
 not reloaded after compaction; say so if you use it.
 
-## When to record
+## When to record a decision
 
 Record a decision as soon as it is made, in the same turn, without asking. Record only decisions that
 **bind later work**, the ones a fresh session would otherwise get wrong or ask about again:
@@ -36,7 +37,8 @@ only matters for the current step doesn't belong there.
 Do not record:
 - routine go-aheads ("yes", "do it", "commit and push", "fix all 10"): the work that follows is the
   record, and the go-ahead binds nothing later;
-- progress ("finished step 3"), facts found while working, to-dos, or summaries of what was done;
+- progress ("finished step 3"), to-dos, or summaries of what was done;
+- facts found while working: those are recorded with `fact` (below), not `add`;
 - anything the user said in passing without deciding it.
 
 One decision per entry, in one or two plain sentences. Never put secrets, passwords, personal data or
@@ -62,28 +64,69 @@ python "<skill>/scripts/log.py" add "What was decided, stated so it makes sense 
   ("the paraphrase test set"), not "it" or "that".
 - After recording, mention it in one short line (for example "Logged as D-007."). Don't paste the entry.
 
+## When to record a fact
+
+Record a fact as soon as you find it, without asking, when **both** hold:
+- finding it again would cost real work: reading a long file or several files, fetching a page, running
+  a slow command or a test run, or a back-and-forth with the user;
+- later work in this project is likely to need it.
+
+Good facts: what a file or data source contains and how it is shaped ("the supplier's price CSV is
+unquoted, and `|` can appear inside product names"), a measured result ("on the slow test set the
+cache cuts the run from 40 s to 6 s"), what a long document says on a point ("the contract's section 7
+caps liability at 12 months of fees"), a constraint found the hard way ("os.replace fails on Windows
+while another process has the file open").
+
+Don't record:
+- what anyone can see at a glance in the code, CLAUDE.md or git history;
+- progress, to-dos, or what you did ("finished the parser");
+- guesses or things not yet checked; record a fact only once it is checked;
+- long tool output: one or two sentences, the part that will be needed;
+- secrets, passwords, keys, personal data or confidential details, as for decisions. This includes
+  `--source`: write a URL without its query string or tokens, and a command with any key, token or
+  auth header replaced by a placeholder (`curl -H "X-Api-Key: <key>" ...`).
+
+```
+python "<skill>/scripts/log.py" fact "What was found, stated so it makes sense on its own" --source "where: a file path, a URL, a command" --topic "short area name"
+```
+
+- `--source` is required: it is how a later session checks the fact. Give a file path relative to the
+  project root where you can (with `:line` if useful): the hook then marks the fact "source changed
+  since" when that file was modified after the fact was recorded. Only files inside the project are
+  checked; folders, absolute paths, URLs and commands are not, so for those the date is the only hint.
+- When a fact turns out wrong or out of date, record the right one with `--replaces F-002`. When it
+  simply stops mattering, `retire F-002 --why "..."`.
+- After recording, mention it in one short line ("Noted as F-004."). Don't paste the entry.
+
+Facts are background, not rules: each was true on its date. Use one instead of finding it again, but
+check its source first if it is marked "source changed since", or if the answer depends on its being
+current. A fact never overrides what the user says or what you can see now.
+
 ## Reading it
 
 ```
-python "<skill>/scripts/log.py" show          # active decisions
+python "<skill>/scripts/log.py" show          # active decisions and facts
 python "<skill>/scripts/log.py" show --all    # including superseded and retired ones
 python "<skill>/scripts/log.py" where         # where the log is
 ```
 
-- Before re-opening a question, or re-reading a large document to decide something, check the log first.
+- Before re-opening a question, or re-reading a large document or re-running something to find a
+  fact, check the log first.
   If it is decided there, follow it; if the user now wants something different, record the change with
   `--replaces`.
-- The file is plain Markdown, so the user can read and edit it. Each entry is a `## D-NNN · date · topic`
-  heading followed by `**Decision:**`, `**Why:**` and `**Status:**` lines (`|` or ` - ` also work as
+- The file is plain Markdown, so the user can read and edit it. A decision is a `## D-NNN · date · topic`
+  heading followed by `**Decision:**`, `**Why:**` and `**Status:**` lines; a fact is `## F-NNN · ...`
+  with `**Fact:**`, `**Source:**` and `**Status:**` (`|` or ` - ` also work as
   separators). An entry missing one of those lines is not shown; `show` says nothing about it, so if the
   user edits by hand and an entry disappears, check its three lines.
 
 ## Automatic reload after compaction (one-time setup)
 
 A skill cannot reload anything by itself after compaction; a Claude Code hook does it. The installer
-adds a `SessionStart` hook that runs `log.py show --hook`, which prints the active decisions (all
-that fit in about 9,000 characters; when they don't all fit, the oldest are left out with a note)
-and nothing at all in projects without a log.
+adds a `SessionStart` hook that runs `log.py show --hook`, which prints the active decisions, then the
+active facts (all that fit in about 9,000 characters: decisions get the room first, and when entries
+don't all fit, the oldest of each kind are left out with a note), and nothing at all in projects
+without a log. Keep facts short and retire stale ones, so they don't crowd out each other.
 
 ```
 python "<skill>/scripts/install_hook.py" --dry-run              # show the change, write nothing

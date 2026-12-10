@@ -62,7 +62,7 @@ A separate **paraphrase test** checks whether word search misses questions worde
 
 ## Also in this repo: decision-log
 
-A second skill, in `skill/decision-log/`. During a session Claude records each decision you make (what was chosen and why) in your project's `.claude/decisions.md`. A one-time hook then puts the active decisions back into Claude's context after every `/compact` or auto-compaction, so nothing gets re-read or re-decided.
+A second skill, in `skill/decision-log/`. During a session Claude records each decision you make (what was chosen and why) in your project's `.claude/decisions.md`, along with facts that took real work to find (what was found, and the file, page or command it came from). A one-time hook then puts the active decisions and facts back into Claude's context after every `/compact` or auto-compaction, so nothing gets re-read or re-decided. A fact whose source file has changed since is marked, so Claude checks it again.
 
 ```powershell
 Copy-Item -Recurse skill\decision-log "$HOME\.claude\skills\decision-log"

@@ -1,10 +1,11 @@
-"""Keep a project's decision log: <project root>/.claude/decisions.md.
+"""Keep a project's decision log: <project root>/.claude/decisions.md. It holds decisions and facts.
 
 Usage:
   python log.py add "What was decided" --why "Why" [--topic T] [--replaces D-003] [--file PATH]
-  python log.py show [--all] [--file PATH]        # active decisions (with --all: superseded too)
-  python log.py show --hook                       # for a hook: header + active decisions, silent if none
-  python log.py retire D-003 --why "Why"          # no longer applies, nothing replaces it
+  python log.py fact "What was found" --source "Where" [--topic T] [--replaces F-002] [--file PATH]
+  python log.py show [--all] [--file PATH]        # active entries (with --all: superseded/retired too)
+  python log.py show --hook                       # for a hook: active decisions, then facts; silent if none
+  python log.py retire D-003 --why "Why"          # no longer applies, nothing replaces it (F-NNN too)
   python log.py where                             # print the log's path (and whether it exists)
 
 The project root is the nearest folder at or above the current one (or CLAUDE_PROJECT_DIR) that has a
@@ -18,7 +19,13 @@ The file is plain Markdown that people can read and edit. Each entry:
   **Why:** Paraphrase test: the skill answered 16/16 with word search plus rewording.
   **Status:** active            (or: superseded by D-009)
 
-Only decisions go here: what was chosen and why, in a line or two each. Not progress notes.
+  ## F-002 · 2026-12-10 · fuel
+  **Fact:** The Ministry's fuel CSVs are unquoted and "|" can appear inside station names.
+  **Source:** scratchpad copy of anagrafica_impianti_attivi.csv
+  **Status:** active
+
+Decisions say what was chosen and why; facts say what was found and where, so it needn't be found again.
+Neither is for progress notes. A fact whose source is a file changed since the fact's date is marked so.
 """
 from __future__ import annotations
 
@@ -39,16 +46,20 @@ for _stream in (sys.stdout, sys.stderr):
 
 REL_PATH = Path(".claude") / "decisions.md"
 HEADER = ("# Decisions\n\n"
-          "Decisions made while working on this project, newest last. Each says what was chosen and why.\n"
-          "A superseded or retired decision stays for the record; follow its 'superseded by' link.\n")
+          "Decisions (D-) and facts (F-) recorded while working on this project, newest last. A decision says\n"
+          "what was chosen and why; a fact says what was found and where. A superseded or retired entry stays\n"
+          "for the record; follow its 'superseded by' link.\n")
+KINDS = {"D": ("decision", "why"), "F": ("fact", "source")}  # the main field and the second field
 # Claude Code caps hook output added to the context at 10,000 characters (beyond that it shows only a
-# preview), so the hook prints at most this many characters of decisions, newest first.
+# preview), so the hook prints at most this many characters in all: decisions first, then facts,
+# newest first within each.
 HOOK_LIMIT = 9000
 ENTRY_LIMIT = 1500  # one very long entry is cut in the hook output, so it can't crowd out the rest
 
-HEADING = re.compile(r"^##[ \t]+(D-(\d+))\b(.*)$", re.M)
+HEADING = re.compile(r"^##[ \t]+(([DdFf])-(\d+))\b(.*)$", re.M)
+SOURCE_CHECK_SECONDS = 1.0  # all source checks together, so a slow disk can't hold up session start
 SEP = re.compile(r"[ \t]+[·|–—-][ \t]+")  # tolerant of hand edits: "·", "|", dashes
-FIELD = re.compile(r"^\*\*(Decision|Why|Status):\*\*[ \t]*(.*)$", re.I)
+FIELD = re.compile(r"^\*\*(Decision|Fact|Why|Source|Status):\*\*[ \t]*(.*)$", re.I)
 
 
 class LogError(Exception):
@@ -80,34 +91,38 @@ def read_text(path: Path) -> str:
 
 
 def blocks(text: str) -> list[tuple[int, int, re.Match]]:
-    """(start, end, heading match) for each '## D-NNN' section: one entry per block, so a damaged entry
+    """(start, end, heading match) for each '## D-NNN' / '## F-NNN' section: one entry per block, so a damaged entry
     can't swallow its neighbours, and parsing stays linear."""
     heads = list(HEADING.finditer(text))
     return [(h.start(), heads[i + 1].start() if i + 1 < len(heads) else len(text), h)
             for i, h in enumerate(heads)]
 
 
-def parse(text: str) -> tuple[list[dict], int]:
-    """Complete entries, and the highest D-number in the file (damaged entries included)."""
-    entries, top = [], 0
+def parse(text: str) -> tuple[list[dict], dict]:
+    """Complete entries, and the highest number of each kind in the file (damaged entries included)."""
+    entries, top = [], {k: 0 for k in KINDS}
     for start, end, h in blocks(text):
-        top = max(top, int(h.group(2)))
-        parts = [s.strip() for s in SEP.split(h.group(3).strip(" \t·|–—-"), maxsplit=1)] if h.group(3).strip(" \t·|–—-") else []
+        kind = h.group(2).upper()
+        top[kind] = max(top[kind], int(h.group(3)))
+        main, second = KINDS[kind]
+        rest = h.group(4).strip(" \t·|–—-")
+        parts = [s.strip() for s in SEP.split(rest, maxsplit=1)] if rest else []
         fields = {}
         for line in text[start:end].splitlines()[1:]:
             m = FIELD.match(line.strip())
             if m and m.group(1).lower() not in fields:
                 fields[m.group(1).lower()] = m.group(2).strip()
-        if not all(fields.get(k) for k in ("decision", "why", "status")):
+        if not all(fields.get(k) for k in (main, second, "status")):
             continue  # incomplete: not shown, but its number still counts
-        entries.append({"id": h.group(1), "start": start, "end": end, "date": parts[0] if parts else "", "topic": parts[1] if len(parts) > 1 else "",
-                        "decision": fields["decision"], "why": fields["why"], "status": fields["status"],
+        entries.append({"id": h.group(1).upper(), "kind": kind, "start": start, "end": end,
+                        "date": parts[0] if parts else "", "topic": parts[1] if len(parts) > 1 else "",
+                        "text": fields[main], "extra": fields[second], "status": fields["status"],
                         "active": fields["status"].lower().startswith("active")})
     return entries, top
 
 
-def read_entries(path: Path) -> tuple[list[dict], int]:
-    return parse(read_text(path)) if path.is_file() else ([], 0)
+def read_entries(path: Path) -> tuple[list[dict], dict]:
+    return parse(read_text(path)) if path.is_file() else ([], {k: 0 for k in KINDS})
 
 
 def one_line(text: str) -> str:
@@ -186,20 +201,24 @@ def write_atomic(path: Path, text: str) -> None:
 STATUS_LINE = re.compile(r"(?im)^([ \t]*\*\*Status:\*\*[ \t]*).*$")
 
 
-def norm_id(raw: str) -> str:
-    m = re.fullmatch(r"\s*[Dd]-?0*(\d+)\s*", raw or "")
+def norm_id(raw: str, kind: str | None = None) -> str:
+    m = re.fullmatch(r"\s*([DdFf])-?0*(\d+)\s*", raw or "")
     if not m:
-        raise LogError(f"{raw!r} is not a decision ID like D-004")
-    return f"D-{int(m.group(1)):03d}"
+        raise LogError(f"{raw!r} is not an ID like D-004 (a decision) or F-002 (a fact)")
+    got = m.group(1).upper()
+    if kind and got != kind:
+        raise LogError(f"{raw!r} is a {KINDS[got][0]}; a {KINDS[kind][0]} can only replace a "
+                       f"{KINDS[kind][0]} ({kind}-NNN)")
+    return f"{got}-{int(m.group(2)):03d}"
 
 
 def find_active(entries: list[dict], wanted: str, path: Path) -> dict:
     """The complete entry with that ID (compared by number, so D-4 matches D-004), which must be active."""
-    num = int(wanted[2:])
-    same = [e for e in entries if int(e["id"][2:]) == num]  # more than one only after a bad hand edit
+    kind, num = wanted[0], int(wanted[2:])
+    same = [e for e in entries if e["kind"] == kind and int(e["id"][2:]) == num]  # >1 only after bad edits
     old = next((e for e in same if e["active"]), same[0] if same else None)
     if old is None:
-        raise LogError(f"no complete decision {wanted} in {path}")
+        raise LogError(f"no complete {KINDS[kind][0]} {wanted} in {path}")
     if not old["active"]:
         raise LogError(f"{old['id']} is already '{old['status']}'")
     return old
@@ -213,24 +232,28 @@ def set_status(text: str, entry: dict, status: str) -> str:
     return text[:entry["start"]] + block + text[entry["end"]:]
 
 
-def cmd_add(path: Path, args) -> int:
-    decision, why = one_line(args.decision), one_line(args.why)
-    if not decision or not why:
-        raise LogError("both the decision and --why are needed")
-    replaces = norm_id(args.replaces) if args.replaces else None
+def cmd_add(path: Path, args, kind: str = "D") -> int:
+    main, second = KINDS[kind]
+    body, extra = one_line(getattr(args, main)), one_line(getattr(args, second))
+    if not body or not extra:
+        raise LogError(f"both the {main} and --{second} are needed")
+    replaces = norm_id(args.replaces, kind) if args.replaces else None
     path.parent.mkdir(parents=True, exist_ok=True)
     with Lock(path):
         created = not path.is_file()
         text = HEADER if created else read_text(path)
         entries, top = parse(text)
-        new_id = f"D-{top + 1:03d}"
+        new_id = f"{kind}-{top[kind] + 1:03d}"
         if replaces:
             old = find_active(entries, replaces, path)
             replaces = old["id"]
             text = set_status(text, old, f"superseded by {new_id}")
         topic = f" · {one_line(args.topic)}" if args.topic else ""
-        entry = (f"## {new_id} · {dt.date.today().isoformat()}{topic}\n"
-                 f"**Decision:** {decision}\n**Why:** {why}\n**Status:** active"
+        # a fact keeps the time too, so a change to its source later that day is still noticed
+        when = (dt.datetime.now().isoformat(sep=" ", timespec="seconds") if kind == "F"
+                else dt.date.today().isoformat())
+        entry = (f"## {new_id} · {when}{topic}\n"
+                 f"**{main.title()}:** {body}\n**{second.title()}:** {extra}\n**Status:** active"
                  + (f" (replaces {replaces})" if replaces else "") + "\n")
         write_atomic(path, text.rstrip("\n") + "\n\n" + entry)
     print(f"{new_id} recorded in {path}" + (" (new file)" if created else "")
@@ -239,7 +262,7 @@ def cmd_add(path: Path, args) -> int:
 
 
 def cmd_retire(path: Path, args) -> int:
-    """Take a decision out of the active set without replacing it (it stays in the file)."""
+    """Take an entry out of the active set without replacing it (it stays in the file)."""
     wanted, why = norm_id(args.id), one_line(args.why)
     if not why:
         raise LogError("--why is needed")
@@ -255,18 +278,87 @@ def cmd_retire(path: Path, args) -> int:
 
 
 # ------------------------------------------------------------------ reading
-def render(entries: list[dict], show_all: bool, cut: int | None = None) -> list[str]:
-    out = []
-    for e in entries:
-        if not e["active"] and not show_all:
+def recorded_at(date: str) -> dt.datetime | None:
+    """When an entry was recorded: its time if it has one, else the end of its day."""
+    date = date.strip()
+    try:
+        return dt.datetime.fromisoformat(date[:19])
+    except ValueError:
+        pass
+    try:
+        return dt.datetime.combine(dt.date.fromisoformat(date[:10]), dt.time.max)
+    except ValueError:
+        return None
+
+
+def source_changed(source: str, date: str, root: Path, deadline: float) -> bool:
+    """Whether a file inside the project named in a fact's source was modified after the fact was
+    recorded. Only relative paths inside the project are looked at (never absolute, network or '..'
+    paths), and nothing is checked once the deadline (time.monotonic()) has passed."""
+    when = recorded_at(date)
+    if when is None:
+        return False
+    for tok in [source.strip()] + source.replace(",", " ").split()[:8]:
+        if time.monotonic() > deadline:
+            return False
+        tok = re.sub(r"(?::\d+(?:-\d+)?)+$", "", tok.strip("`'\"()[];."))  # file.py:12, :12:5, :10-20
+        if not tok or "://" in tok or tok[0] in "/\\~" or re.match(r"[A-Za-z]:", tok):
             continue
-        topic = f" [{e['topic']}]" if e["topic"] else ""
-        status = "" if e["active"] else f" ({e['status']})"
-        line = f"- {e['id']} ({e['date']}){topic}{status}: {one_line(e['decision'])} Why: {one_line(e['why'])}"
-        if cut and len(line) > cut:
-            line = line[:cut - 30] + f"... (full text: {e['id']} in the file)"
-        out.append(line)
-    return out
+        parts = re.split(r"[\\/]", tok)
+        if ".." in parts or (len(parts) == 1 and not re.search(r"\.\w{1,5}$", tok)):
+            continue
+        try:
+            f = root / tok
+            if f.is_file() and dt.datetime.fromtimestamp(f.stat().st_mtime) > when:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def render_one(e: dict, cut: int | None = None, root: Path | None = None, deadline: float = 0.0) -> str:
+    topic = f" [{e['topic']}]" if e["topic"] else ""
+    status = "" if e["active"] else f" ({e['status']})"
+    label = "Why" if e["kind"] == "D" else "Source"
+    line = f"- {e['id']} ({e['date']}){topic}{status}: {one_line(e['text'])} {label}: {one_line(e['extra'])}"
+    if cut and len(line) > cut:
+        line = line[:cut - 30] + f"... (full text: {e['id']} in the file)"
+    if e["kind"] == "F" and e["active"] and root and source_changed(e["extra"], e["date"], root, deadline):
+        line += " (source changed since)"
+    return line
+
+
+def render(entries: list[dict], show_all: bool, root: Path | None = None) -> list[str]:
+    deadline = time.monotonic() + 3 * SOURCE_CHECK_SECONDS
+    return [render_one(e, root=root, deadline=deadline) for e in entries if e["active"] or show_all]
+
+
+def log_root(path: Path) -> Path:
+    return path.parent.parent if path.parent.name == ".claude" else path.parent
+
+
+def fit(entries: list[dict], budget: int, root: Path | None, deadline: float) -> tuple[list[str], int]:
+    """Lines for the newest active entries that fit in budget characters, in their original order, and
+    how many active entries were left out. Lines are made newest first, so sources are checked only for
+    entries that are shown."""
+    active = [e for e in entries if e["active"]]
+    kept, size = [], 0
+    for e in reversed(active):
+        line = render_one(e, cut=ENTRY_LIMIT, root=root, deadline=deadline)
+        if size + len(line) + 1 > budget:
+            break
+        kept.append(line)
+        size += len(line) + 1
+    return kept[::-1], len(active) - len(kept)
+
+
+DECISIONS_INTRO = ("Decisions already made in this project (from {path}). Treat them as settled: don't re-open "
+                   "these questions or re-read material just to decide them again, unless the user asks. "
+                   "Record new decisions with the decision-log skill.")
+FACTS_INTRO = ("Facts found earlier in this project (same file). Each was true on its date: use it instead of "
+               "re-reading or re-running its source, but check the source first if it is marked 'source "
+               "changed since' or the answer depends on it being current. Record new facts with the "
+               "decision-log skill.")
 
 
 def cmd_show(path: Path | None, args) -> int:
@@ -278,33 +370,46 @@ def cmd_show(path: Path | None, args) -> int:
         except LogError as e:
             print(f"(The decision log could not be read: {e})")
             return 0
-        lines = render(entries, False, cut=ENTRY_LIMIT)
-        if not lines:
-            return 0
-        kept, size = [], 0
-        for line in reversed(lines):  # newest first until the limit, then back in order
-            if size + len(line) + 1 > HOOK_LIMIT:
+        root = log_root(path)
+        deadline = time.monotonic() + SOURCE_CHECK_SECONDS
+        out, budget = [], HOOK_LIMIT
+        for kind, intro, what in (("D", DECISIONS_INTRO.format(path=path), "decision"),
+                                  ("F", FACTS_INTRO, "fact")):
+            group = [e for e in entries if e["kind"] == kind]
+            if not any(e["active"] for e in group):
+                continue
+            note_room = 70  # "(N older ... not shown; see the file.)"
+            if budget < len(intro) + note_room + 200:
+                out.append(f"(The {what}s in the log are not shown: no room left; see {path}.)")
                 break
-            kept.append(line)
-            size += len(line) + 1
-        kept.reverse()
-        print(f"Decisions already made in this project (from {path}). Treat them as settled: don't re-open "
-              f"these questions or re-read material just to decide them again, unless the user asks. "
-              f"Record new decisions with the decision-log skill.")
-        if len(lines) > len(kept):
-            print(f"({len(lines) - len(kept)} older decision(s) not shown; see the file.)")
-        print("\n".join(kept))
+            budget -= len(intro) + note_room + 2
+            kept, left_out = fit(group, budget, root if kind == "F" else None, deadline)
+            budget -= sum(len(x) + 1 for x in kept)
+            out.append(intro)
+            if left_out:
+                out.append(f"({left_out} older {what}(s) not shown; see the file.)")
+            out.extend(kept)
+        if not out:
+            return 0
+        print("\n".join(out))
         return 0
     if path is None:
         print("Not inside a project (no folder with .git or .claude above here), so there is no decision log.")
         return 0
     entries, _ = read_entries(path)
     if not entries:
-        print(f"No decisions recorded yet ({path}).")
+        print(f"Nothing recorded yet ({path}).")
         return 0
-    lines = render(entries, args.all)
-    print(f"{path}: {sum(e['active'] for e in entries)} active, {len(entries)} total")
-    print("\n".join(lines) if lines else "(no active decisions)")
+    root = log_root(path)
+    nd = sum(e["active"] for e in entries if e["kind"] == "D")
+    nf = sum(e["active"] for e in entries if e["kind"] == "F")
+    print(f"{path}: {nd} active decision(s), {nf} active fact(s), {len(entries)} entries in all")
+    for kind, title in (("D", "Decisions"), ("F", "Facts")):
+        lines = render([e for e in entries if e["kind"] == kind], args.all, root=root)
+        if lines:
+            print(f"{title}:\n" + "\n".join(lines))
+    if not nd and not nf and not args.all:
+        print("(no active entries)")
     return 0
 
 
@@ -320,23 +425,30 @@ def main() -> int:
     a.add_argument("--why", required=True)
     a.add_argument("--topic")
     a.add_argument("--replaces", metavar="D-NNN", help="an earlier decision this one replaces")
-    s = sub.add_parser("show", help="list decisions", parents=[common])
-    s.add_argument("--all", action="store_true", help="include superseded decisions")
+    f = sub.add_parser("fact", help="record a fact found while working", parents=[common])
+    f.add_argument("fact")
+    f.add_argument("--source", required=True, help="where it was found: a file, a URL, a command")
+    f.add_argument("--topic")
+    f.add_argument("--replaces", metavar="F-NNN", help="an earlier fact this one corrects or updates")
+    s = sub.add_parser("show", help="list decisions and facts", parents=[common])
+    s.add_argument("--all", action="store_true", help="include superseded and retired entries")
     s.add_argument("--hook", action="store_true", help="output for a SessionStart hook")
-    r = sub.add_parser("retire", help="take a decision out of the active set, without a replacement",
+    r = sub.add_parser("retire", help="take an entry out of the active set, without a replacement",
                        parents=[common])
-    r.add_argument("id", metavar="D-NNN")
+    r.add_argument("id", metavar="D-NNN|F-NNN")
     r.add_argument("--why", required=True)
     sub.add_parser("where", help="print the log's path", parents=[common])
     args = ap.parse_args()
     start = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
     path = Path(args.file).expanduser().resolve() if args.file else find_log(start)
     try:
-        if args.cmd in ("add", "retire"):
+        if args.cmd in ("add", "fact", "retire"):
             if path is None:
                 raise LogError(f"{start} is not inside a project (no folder with .git or .claude above it, "
                                "home excluded); run from the project folder or pass --file")
-            return cmd_add(path, args) if args.cmd == "add" else cmd_retire(path, args)
+            if args.cmd == "retire":
+                return cmd_retire(path, args)
+            return cmd_add(path, args, "D" if args.cmd == "add" else "F")
         if args.cmd == "show":
             return cmd_show(path, args)
         print(f"{path} ({'exists' if path.is_file() else 'not created yet'})" if path else

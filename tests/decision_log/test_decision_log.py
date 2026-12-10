@@ -237,6 +237,149 @@ class LogTests(Base):
         self.assertIn("D-008", shown)
 
 
+
+def fact(n, text, source="notes.txt", status="active", date="2026-01-01"):
+    return f"## F-{n:03d} · {date}\n**Fact:** {text}\n**Source:** {source}\n**Status:** {status}\n\n"
+
+
+class FactTests(Base):
+    def test_fact_recorded_with_its_own_numbering(self):
+        self.log("add", "Decide one", "--why", "a")
+        r = self.log("fact", "The CSV is unquoted", "--source", "data/x.csv", "--topic", "fuel")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("F-001", r.stdout)
+        self.log("add", "Decide two", "--why", "b")
+        text = self.logfile.read_text(encoding="utf-8")
+        self.assertRegex(text, r"## F-001 · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · fuel\n\*\*Fact:\*\* The CSV is unquoted\n"
+                               r"\*\*Source:\*\* data/x.csv\n\*\*Status:\*\* active")
+        self.assertIn("## D-002", text)
+        shown = self.log("show").stdout
+        self.assertIn("2 active decision(s), 1 active fact(s)", shown)
+        self.assertIn("Source: data/x.csv", shown)
+
+    def test_source_is_required_and_kinds_dont_mix(self):
+        self.assertEqual(self.log("fact", "No source").returncode, 2)
+        self.assertNotEqual(self.log("fact", "Blank", "--source", " ").returncode, 0)
+        self.log("add", "D one", "--why", "a")
+        self.log("fact", "F one", "--source", "s")
+        r = self.log("fact", "F two", "--source", "s", "--replaces", "D-001")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("can only replace a fact", r.stderr)
+        r = self.log("add", "D two", "--why", "b", "--replaces", "F-001")
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("F two", self.logfile.read_text(encoding="utf-8"))
+
+    def test_replace_and_retire_facts(self):
+        self.log("fact", "Old count is 5", "--source", "s")
+        self.log("fact", "Other", "--source", "s")
+        r = self.log("fact", "Count is 6", "--source", "s", "--replaces", "F-1")
+        self.assertIn("F-001 marked superseded", r.stdout)
+        self.assertEqual(self.log("retire", "f-002", "--why", "moot").returncode, 0)
+        shown = self.log("show").stdout
+        self.assertIn("Count is 6", shown)
+        self.assertNotIn("Old count", shown)
+        self.assertNotIn("Other", shown)
+        self.assertIn("superseded by F-003", self.log("show", "--all").stdout)
+
+    def test_hook_shows_decisions_then_facts_with_own_intro(self):
+        self.write_log(entry(1, "A rule") + fact(1, "A finding"))
+        out = self.log("show", "--hook").stdout
+        self.assertLess(out.index("A rule"), out.index("Facts found earlier"))
+        self.assertLess(out.index("Facts found earlier"), out.index("A finding"))
+        self.write_log(fact(1, "Only a finding"))
+        out = self.log("show", "--hook").stdout
+        self.assertNotIn("Decisions already made", out)
+        self.assertIn("Only a finding", out)
+
+    def test_hook_limit_gives_decisions_room_first(self):
+        self.write_log("".join(entry(i, f"Decision {i} " + "x" * 60) for i in range(1, 61))
+                       + "".join(fact(i, f"Fact {i} " + "y" * 60) for i in range(1, 401)))
+        out = self.log("show", "--hook").stdout
+        self.assertLess(len(out), 10000)
+        for i in (1, 60):
+            self.assertIn(f"Decision {i} ", out)  # all 60 decisions fit
+        self.assertIn("Fact 400 ", out)            # newest facts kept
+        self.assertNotIn("Fact 1 ", out)
+        self.assertRegex(out, r"\(\d+ older fact\(s\) not shown")
+
+    def test_hook_marks_facts_whose_source_file_changed(self):
+        src = self.proj / "data" / "x.csv"
+        src.parent.mkdir()
+        src.write_text("a", encoding="utf-8")
+        self.write_log(fact(1, "Stale one", source="data/x.csv:12", date="2020-01-01")
+                       + fact(2, "Fresh one", source="data/x.csv", date="2999-01-01")
+                       + fact(3, "A web page", source="https://example.com/x.csv", date="2020-01-01")
+                       + fact(4, "Gone file", source="nothere/y.csv", date="2020-01-01"))
+        out = self.log("show", "--hook").stdout
+        line = {k: next(x for x in out.splitlines() if k in x) for k in ("Stale", "Fresh", "web page", "Gone")}
+        self.assertIn("(source changed since)", line["Stale"])
+        for k in ("Fresh", "web page", "Gone"):
+            self.assertNotIn("(source changed since)", line[k])
+
+    def test_same_day_edit_is_caught(self):
+        src = self.proj / "notes.md"
+        src.write_text("a", encoding="utf-8")
+        old = time.time() - 120
+        os.utime(src, (old, old))
+        self.log("fact", "Notes say a", "--source", "notes.md:3:1")
+        self.assertNotIn("(source changed since)", self.log("show", "--hook").stdout)
+        src.write_text("b", encoding="utf-8")  # edited a moment later, same day
+        later = time.time() + 5
+        os.utime(src, (later, later))
+        self.assertIn("(source changed since)", self.log("show", "--hook").stdout)
+
+    def test_path_with_space_is_checked(self):
+        src = self.proj / "My Notes.md"
+        src.write_text("a", encoding="utf-8")
+        self.write_log(fact(1, "Spaced", source="My Notes.md", date="2020-01-01"))
+        self.assertIn("(source changed since)", self.log("show", "--hook").stdout)
+
+    def test_outside_and_network_sources_are_not_checked_and_fast(self):
+        outside = self.tmp / "outside.txt"
+        outside.write_text("a", encoding="utf-8")
+        sources = [r"\\10.255.255.1\share\a.csv", "//10.255.255.1/share/a.csv", str(outside),
+                   "../outside.txt", "Z:\\gone\\x.csv", "~/x.txt"]
+        self.write_log("".join(fact(i, f"Far {i}", source=src, date="2020-01-01")
+                               for i, src in enumerate(sources * 5, 1)))
+        t = time.time()
+        out = self.log("show", "--hook").stdout
+        self.assertLess(time.time() - t, 5)
+        self.assertNotIn("(source changed since)", out)
+
+    def test_lowercase_ids_are_read(self):
+        self.write_log("## f-007 · 2026-01-01\n**Fact:** hand typed\n**Source:** s\n**Status:** active\n\n"
+                       "## d-003 · 2026-01-01\n**Decision:** typed too\n**Why:** w\n**Status:** active\n")
+        shown = self.log("show").stdout
+        self.assertIn("F-007", shown)
+        self.assertIn("D-003", shown)
+        self.assertIn("F-008", self.log("fact", "next", "--source", "s").stdout)
+
+    def test_retire_fact_leaves_same_numbered_decision(self):
+        self.log("add", "Decision one", "--why", "w")
+        self.log("fact", "Fact one", "--source", "s")
+        self.log("retire", "F-001", "--why", "moot")
+        shown = self.log("show").stdout
+        self.assertIn("Decision one", shown)
+        self.assertNotIn("Fact one", shown)
+
+    def test_decisions_filling_the_budget_leave_a_note_for_facts(self):
+        self.write_log("".join(entry(i, f"Decision {i} " + "x" * 200) for i in range(1, 201))
+                       + fact(1, "A finding"))
+        out = self.log("show", "--hook").stdout
+        self.assertLessEqual(len(out), 9000 + 200)  # newlines may become CRLF on Windows
+        self.assertIn("Decision 200 ", out)
+        self.assertNotIn("A finding", out)
+        self.assertIn("not shown", out.splitlines()[-1])
+
+    def test_old_log_without_facts_still_works(self):
+        self.write_log("# Decisions\n\n" + entry(4, "Legacy"))
+        self.log("fact", "New finding", "--source", "s")
+        self.log("add", "Next", "--why", "w")
+        text = self.logfile.read_text(encoding="utf-8")
+        self.assertIn("## F-001", text)
+        self.assertIn("## D-005", text)
+
+
 class InstallTests(Base):
     def settings(self, path=None):
         return json.loads((path or self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
